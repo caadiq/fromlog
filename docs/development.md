@@ -1340,3 +1340,9 @@ docker rm -f fromlog-poster-test-db
 
 - PC 관리자 일정 목록 A안 및 검색 별칭 사전 UI를 운영 프론트에 반영했다. 기존 개발 전용 상태 기록은 이 항목으로 갱신한다.
 - 운영 번들 일정/별칭 브라우저 검증 및 health/ready/정적 자산 확인 완료. 실제 데이터 변경 없이 API 대역으로 저장·삭제 동작 확인. [배포·복구 기록](deployments/2026-10-16.md).
+
+### 검색 비교 실험 환경 정리 (2026-10-16)
+
+- 사용자 요청으로 `fromlog-search-lab`의 OpenSearch/Nori·Meilisearch 테스트 컨테이너, 전용 데이터 볼륨 2개, 내부 네트워크 및 `fromlog-search-lab-nori:3.9.0` 이미지를 삭제했다. 보고서·재현 코드·내보낸 결과는 보존한다.
+- 운영 `fromlog-meilisearch`의 Compose/실제 restart policy는 모두 `unless-stopped`로 확인했다. 실험 컨테이너의 `restart=no`와 구분하며 운영 설정·색인은 변경하지 않았다.
+- 삭제 후 테스트 리소스 부재와 운영 readiness(database/redis/search) 정상 확인.
