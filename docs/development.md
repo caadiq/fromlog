@@ -1346,3 +1346,10 @@ docker rm -f fromlog-poster-test-db
 - 사용자 요청으로 `fromlog-search-lab`의 OpenSearch/Nori·Meilisearch 테스트 컨테이너, 전용 데이터 볼륨 2개, 내부 네트워크 및 `fromlog-search-lab-nori:3.9.0` 이미지를 삭제했다. 보고서·재현 코드·내보낸 결과는 보존한다.
 - 운영 `fromlog-meilisearch`의 Compose/실제 restart policy는 모두 `unless-stopped`로 확인했다. 실험 컨테이너의 `restart=no`와 구분하며 운영 설정·색인은 변경하지 않았다.
 - 삭제 후 테스트 리소스 부재와 운영 readiness(database/redis/search) 정상 확인.
+
+### fromlog 임시 작업 파일 정리 (2026-10-16)
+
+- 종료된 봇 알림 테스트용 백엔드 복사본(`/tmp/fromlog-bot-alert-labels`), 시안 캡처용 Chrome 프로필 4개(`/tmp/fromlog-mock-{a,b,c,comparison}`), 검색 테스트 Python 캐시, 재생성 가능한 `frontend/dist`를 제거했다.
+- `/tmp`의 검색 결과·원시 지연·스냅샷·수명주기 JSON 4개는 `tools/search-lab/output/2026-10-15/` 보존본과 SHA-256이 같은 것을 확인한 뒤 중복본만 삭제했다. 합계 약 130MiB 규모.
+- 시안 원본/이미지, 검증·배포 기록, 검색 실험 보존 데이터, 재사용하는 Playwright 도구와 최신 운영 복구 이미지는 유지했다. 운영·정지 컨테이너의 마운트 및 실행 프로세스를 확인했으며 다른 프로젝트 리소스는 삭제하지 않았다.
+- Docker가 생성한 root 소유 `frontend/dist`는 개발 컨테이너 내부에서 해당 디렉터리만 제거했다. 운영 프론트는 이미지 내부 산출물을 사용하므로 영향 없음. 정리 후 `/api/ready`의 DB/Redis/search 정상, 운영 프론트·백엔드·Meilisearch 실행 상태 확인.
