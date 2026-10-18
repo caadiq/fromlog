@@ -21,6 +21,7 @@ async function startSampling(page) {
         time: performance.now(),
         views: [...document.querySelectorAll('[data-calendar-shell]')].map(el => ({
           key: el.dataset.calendarShell, outgoing: el.hasAttribute('inert'),
+          instance: el.dataset.calendarInstance,
           top: el.getBoundingClientRect().top,
           height: el.getBoundingClientRect().height,
           opacity: Number(getComputedStyle(el).opacity),
@@ -65,6 +66,10 @@ async function startSampling(page) {
         await page.evaluate(() => { window.calendarPhase = 'rapid-picker'; });
         for (let i = 0; i < 8; i++) {
           await page.locator('button').filter({ hasText: '▼' }).dispatchEvent('click');
+          assert.ok(await page.evaluate(() => {
+            const panels = [...document.querySelectorAll('[data-calendar-shell]')];
+            return panels.at(-1) && !panels.at(-1).hasAttribute('inert');
+          }), 'A rapid picker change must enter after outgoing panels, not revive an earlier panel above them');
           await page.waitForTimeout(interval);
         }
         await page.waitForTimeout(400);
@@ -103,6 +108,15 @@ async function startSampling(page) {
           assert.ok(entering.length > 3);
           assert.ok(Math.max(...entering.map(view => view.top)) - entering.at(-1).top > 100,
             `${key} must rise as the previous panel collapses`);
+        }
+        for (let i = 1; i < frames.length; i++) {
+          const before = frames[i - 1], after = frames[i];
+          if (before.phase !== 'rapid-picker' || after.phase !== 'rapid-picker') continue;
+          const active = after.views.find(view => !view.outgoing);
+          const previous = before.views.find(view => view.instance === active?.instance);
+          if (active && previous) {
+            assert.ok(active.top <= previous.top + 1, 'The incoming panel must continue upward, never reverse downward');
+          }
         }
       }
       assert.ok(frames.every(frame => frame.documentX === 0 && frame.documentY === 0));

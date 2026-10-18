@@ -17,7 +17,7 @@ node frontend/test/pc-public-media/verify.cjs
 docker exec fromlog-frontend npm run build
 ```
 
-- `calendar-motion`: samples intermediate animation frames for transient scroll overflow, opening from zero height, both directions of calendar/picker replacement in normal flow, reduced motion, and necessary landscape scrolling. Reverses calendar/picker and open/close transitions eight times each at 30/80/150ms intervals; verifies the final panel and selected date.
+- `calendar-motion`: samples intermediate animation frames for transient scroll overflow, opening from zero height, both directions of calendar/picker replacement in normal flow, reduced motion, and necessary landscape scrolling. Changes calendar/picker and open/close transitions eight times each at 30/80/150ms intervals; verifies incoming panels enter after outgoing panels and never move downward, then checks the final panel and selected date.
 - `verify`: mobile/tablet/landscape layout, calendar transitions and month-end, navigation, filters, errors/retries, reduced motion.
 - `extended`: real touch events for poster swipe, detail categories, unknown dates, short viewport channel menu, calendar request failure, 1100px boundary.
 - `scroll`: date/search lists retain the same scroll position after detail Back; new query resets.

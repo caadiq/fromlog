@@ -18,14 +18,21 @@ const CalendarView = forwardRef(function CalendarView(props, ref) {
 export function CalendarTransition({ viewKey, children }) {
   const reduced = useReducedMotion();
   const open = viewKey !== 'strip';
+  const [transition, setTransition] = useState({ viewKey, sequence: 0 });
+  if (transition.viewKey !== viewKey) {
+    setTransition({ viewKey, sequence: transition.sequence + 1 });
+  }
 
   return (
     <div data-calendar-viewport>
       <AnimatePresence initial={false}>
         {open && (
           <CalendarView
-            key={viewKey}
+            // Each replacement enters after the outgoing panels. Reusing a key
+            // would revive an earlier panel and reverse the in-flight movement.
+            key={`${viewKey}-${transition.sequence}`}
             data-calendar-shell={viewKey}
+            data-calendar-instance={transition.sequence}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
