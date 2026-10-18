@@ -1,6 +1,6 @@
-import { forwardRef, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { motion, AnimatePresence, useIsPresent, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence, usePresence, useReducedMotion } from 'framer-motion';
 import { MIN_YEAR, WEEKDAYS } from '@/constants';
 import { getCategoryInfo } from '@/utils';
 import { EASE } from '@/components/editorial';
@@ -8,9 +8,19 @@ import { EASE } from '@/components/editorial';
 const GREEN = 'rgb(var(--c-primary))';
 
 // Outgoing content remains visible for animation, but must not accept stale date selections.
-const CalendarView = forwardRef(function CalendarView(props, ref) {
-  const present = useIsPresent();
-  return <motion.div {...props} ref={ref} aria-hidden={!present || undefined} inert={present ? undefined : ''} />;
+const CalendarView = forwardRef(function CalendarView({ retainExit = 0, ...props }, ref) {
+  const [present, safeToRemove] = usePresence();
+  const removeRef = useRef(safeToRemove);
+  removeRef.current = safeToRemove;
+  // An unchanged exit target finishes immediately; retain the stationary underlay
+  // until the incoming cover completes, including interrupted transitions.
+  useEffect(() => {
+    if (present) return;
+    const timer = setTimeout(() => removeRef.current?.(), retainExit);
+    return () => clearTimeout(timer);
+  }, [present, retainExit]);
+  return <motion.div {...props} ref={ref} style={{ ...props.style, zIndex: present ? 1 : 0 }}
+    aria-hidden={!present || undefined} inert={present ? undefined : ''} />;
 });
 
 /** Keep scrolling inside a stable viewport, separate from the animated height. */
@@ -18,6 +28,20 @@ export function CalendarTransition({ viewKey, children }) {
   const contentRef = useRef(null);
   const [height, setHeight] = useState(null);
   const reduced = useReducedMotion();
+  const [change, setChange] = useState({ key: viewKey, cover: false });
+  if (change.key !== viewKey) {
+    setChange({ key: viewKey, cover: change.key !== 'strip' && viewKey !== 'strip' });
+  }
+  // Restore the original cal <-> year/month slide-up cover (35429254).
+  // Keep the outgoing panel still until the incoming panel fully covers it.
+  const cover = change.cover && !reduced;
+  const duration = reduced ? 0 : cover ? 0.42 : 0.3;
+  const variants = {
+    enter: isCover => ({ opacity: isCover ? 1 : 0, y: isCover ? '100%' : 0 }),
+    center: { opacity: 1, y: 0 },
+    exit: isCover => ({ opacity: isCover ? 1 : 0, y: 0,
+      transition: { duration: reduced ? 0 : isCover ? 0.42 : 0.3, ease: EASE } }),
+  };
 
   useLayoutEffect(() => {
     const content = contentRef.current;
@@ -34,19 +58,22 @@ export function CalendarTransition({ viewKey, children }) {
       data-calendar-viewport
       initial={false}
       animate={{ height: height ?? 'auto' }}
-      transition={{ duration: reduced ? 0 : 0.26, ease: EASE }}
+      transition={{ duration, ease: EASE }}
       className="relative overflow-hidden"
     >
-      <AnimatePresence initial={false} mode="popLayout">
+      <AnimatePresence initial={false} mode="popLayout" custom={cover}>
         <CalendarView
           key={viewKey}
           ref={contentRef}
           data-calendar-view={viewKey}
-          initial={{ opacity: 0, y: reduced ? 0 : -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: reduced ? 0 : -8 }}
-          transition={{ duration: reduced ? 0 : 0.2, ease: EASE }}
-          className="overflow-x-hidden overflow-y-auto overscroll-contain"
+          retainExit={reduced ? 0 : 420}
+          custom={cover}
+          variants={variants}
+          initial="enter"
+          animate="center"
+          exit="exit"
+          transition={{ duration, ease: EASE }}
+          className="relative overflow-x-hidden overflow-y-auto overscroll-contain bg-paper"
           style={{ maxHeight: 'calc(100dvh - 140px)' }}
         >
           {children}
