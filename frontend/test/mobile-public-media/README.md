@@ -7,6 +7,7 @@ export PLAYWRIGHT_MODULE=/path/to/playwright
 export CHROMIUM_PATH=/path/to/chrome-headless-shell
 export AUDIT_BASE_URL=https://dev.fromlog.caadiq.co.kr
 export AUDIT_OUTPUT=/tmp/fromlog-mobile-public-media
+node frontend/test/mobile-public-media/calendar-motion.cjs
 node frontend/test/mobile-public-media/verify.cjs
 node frontend/test/mobile-public-media/extended.cjs
 node frontend/test/mobile-public-media/scroll.cjs
@@ -16,6 +17,7 @@ node frontend/test/pc-public-media/verify.cjs
 docker exec fromlog-frontend npm run build
 ```
 
+- `calendar-motion`: samples intermediate animation frames for transient scroll overflow, rapid toggles, month/picker changes, reduced motion, and necessary landscape scrolling.
 - `verify`: mobile/tablet/landscape layout, calendar transitions and month-end, navigation, filters, errors/retries, reduced motion.
 - `extended`: real touch events for poster swipe, detail categories, unknown dates, short viewport channel menu, calendar request failure, 1100px boundary.
 - `scroll`: date/search lists retain the same scroll position after detail Back; new query resets.

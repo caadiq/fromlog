@@ -1,10 +1,60 @@
-import { useMemo, useState } from 'react';
+import { forwardRef, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence, useIsPresent, useReducedMotion } from 'framer-motion';
 import { MIN_YEAR, WEEKDAYS } from '@/constants';
 import { getCategoryInfo } from '@/utils';
+import { EASE } from '@/components/editorial';
 
 const GREEN = 'rgb(var(--c-primary))';
+
+// Outgoing content remains visible for animation, but must not accept stale date selections.
+const CalendarView = forwardRef(function CalendarView(props, ref) {
+  const present = useIsPresent();
+  return <motion.div {...props} ref={ref} aria-hidden={!present || undefined} inert={present ? undefined : ''} />;
+});
+
+/** Keep scrolling inside a stable viewport, separate from the animated height. */
+export function CalendarTransition({ viewKey, children }) {
+  const contentRef = useRef(null);
+  const [height, setHeight] = useState(null);
+  const reduced = useReducedMotion();
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const measure = () => setHeight(content.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [viewKey]);
+
+  return (
+    <motion.div
+      data-calendar-viewport
+      initial={false}
+      animate={{ height: height ?? 'auto' }}
+      transition={{ duration: reduced ? 0 : 0.26, ease: EASE }}
+      className="relative overflow-hidden"
+    >
+      <AnimatePresence initial={false} mode="popLayout">
+        <CalendarView
+          key={viewKey}
+          ref={contentRef}
+          data-calendar-view={viewKey}
+          initial={{ opacity: 0, y: reduced ? 0 : -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: reduced ? 0 : -8 }}
+          transition={{ duration: reduced ? 0 : 0.2, ease: EASE }}
+          className="overflow-x-hidden overflow-y-auto overscroll-contain"
+          style={{ maxHeight: 'calc(100dvh - 140px)' }}
+        >
+          {children}
+        </CalendarView>
+      </AnimatePresence>
+    </motion.div>
+  );
+}
 
 /** 인라인 월 달력 (S_final_picker_mobile 시안) */
 export function CalendarPanel({ viewDate, selectedDate, schedules, onSelectDate, onToday, animateMonth = false }) {
@@ -51,11 +101,11 @@ export function CalendarPanel({ viewDate, selectedDate, schedules, onSelectDate,
   };
 
   return (
-    <div className="overflow-hidden bg-white px-5 pb-5 pt-4">
-      <AnimatePresence mode="wait" initial={false} custom={movement.direction}>
-      <motion.div key={animateMonth ? index : 'calendar'} data-calendar-month={`${year}-${month + 1}`}
+    <div className="relative overflow-hidden bg-white px-5 pb-5 pt-4">
+      <AnimatePresence mode="popLayout" initial={false} custom={movement.direction}>
+      <CalendarView key={animateMonth ? index : 'calendar'} data-calendar-month={`${year}-${month + 1}`}
         custom={movement.direction} variants={variants} initial="enter" animate="center" exit="exit"
-        transition={{ duration: reduced ? 0 : 0.08 }}>
+        transition={{ duration: reduced ? 0 : 0.22, ease: EASE }}>
       <div className="mb-1 grid grid-cols-7">
         {WEEKDAYS.map((d, i) => (
           <span
@@ -111,7 +161,7 @@ export function CalendarPanel({ viewDate, selectedDate, schedules, onSelectDate,
           );
         })}
       </div>
-      </motion.div>
+      </CalendarView>
       </AnimatePresence>
       <div className="flex justify-center pb-0.5 pt-3.5">
         <button

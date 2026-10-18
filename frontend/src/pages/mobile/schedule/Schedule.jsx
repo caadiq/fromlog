@@ -2,7 +2,7 @@ import ScheduleSearchRow from '@/components/common/ScheduleSearchRow';
 import { useScheduleSearchNavigation } from '@/hooks/common/useScheduleSearchNavigation';
 import { getMonthCategories } from '@/utils/schedule';
 import ContentState from '@/components/pc/public/ContentState';
-import { CalendarPanel, YearMonthPanel } from '@/components/mobile/schedule/CalendarPanels';
+import { CalendarPanel, YearMonthPanel, CalendarTransition } from '@/components/mobile/schedule/CalendarPanels';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
@@ -422,22 +422,21 @@ function MobileSchedule({ onCardClick, hideCelebration = false, onMenuClick, onA
   // 날짜 선택 컨테이너 ref
   const dateScrollRef = useRef(null);
 
-  // 선택된 날짜로 자동 스크롤
-  useEffect(() => {
-    if (!isSearchMode && !showPanel && dateScrollRef.current) {
-      const selectedDay = selectedDate.getDate();
-      const buttons = dateScrollRef.current.querySelectorAll('button');
-      if (buttons[selectedDay - 1]) {
-        const timer = setTimeout(() => {
-          buttons[selectedDay - 1].scrollIntoView({
-            behavior: reduced ? 'instant' : 'smooth',
-            inline: 'center',
-            block: 'nearest',
-          });
-        }, 50);
-        return () => clearTimeout(timer);
-      }
-    }
+  const lastDateStripRef = useRef(null);
+
+  // Center a newly mounted strip before paint; animate only subsequent date changes.
+  useLayoutEffect(() => {
+    const strip = dateScrollRef.current;
+    if (isSearchMode || showPanel || !strip) return;
+    const button = strip.querySelectorAll('button')[selectedDate.getDate() - 1];
+    if (!button) return;
+    const buttonRect = button.getBoundingClientRect();
+    const stripRect = strip.getBoundingClientRect();
+    strip.scrollTo({
+      left: strip.scrollLeft + buttonRect.left - stripRect.left - (strip.clientWidth - buttonRect.width) / 2,
+      behavior: reduced || lastDateStripRef.current !== strip ? 'instant' : 'smooth',
+    });
+    lastDateStripRef.current = strip;
   }, [selectedDate, isSearchMode, showPanel, reduced]);
 
   // 검색 실행 핸들러
@@ -724,18 +723,10 @@ function MobileSchedule({ onCardClick, hideCelebration = false, onMenuClick, onA
               )}
             </AnimatePresence>
 
-            {/* 인라인 달력 / 년월 픽커 패널 */}
-            <AnimatePresence initial={false} mode="wait">
-              {showPanel && (
-                <motion.div
-                  key={ymMode ? 'ym-panel' : 'cal-panel'}
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: reduced ? 0 : 0.3, ease: EASE }}
-                  className="overflow-y-auto overscroll-contain border-b border-hairline"
-                  style={{ maxHeight: 'calc(100dvh - 140px)' }}
-                >
+            {/* A single viewport morphs between the strip, calendar and month picker. */}
+            <CalendarTransition viewKey={showPanel ? (ymMode ? 'year-month' : 'calendar') : 'strip'}>
+              {showPanel ? (
+                <div className="border-b border-hairline">
                   {ymMode ? (
                     <YearMonthPanel
                       year={calendarViewDate.getFullYear()}
@@ -756,12 +747,8 @@ function MobileSchedule({ onCardClick, hideCelebration = false, onMenuClick, onA
                     />
                   )}
                   {(isSameMonth ? scheduleError : calendarError) && <ContentState onRetry={() => isSameMonth ? retrySchedules() : retryCalendar()}>일정을 불러오지 못했습니다.</ContentState>}
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* 가로 스크롤 날짜 스트립 + 카테고리 필터 */}
-            {!showPanel && (
+                </div>
+              ) : (
               <>
                 <div
                   ref={dateScrollRef}
@@ -861,7 +848,8 @@ function MobileSchedule({ onCardClick, hideCelebration = false, onMenuClick, onA
                   </div>
                 )}
               </>
-            )}
+              )}
+            </CalendarTransition>
           </motion.div>
         )}
       </div>
