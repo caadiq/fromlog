@@ -723,7 +723,7 @@ function MobileSchedule({ onCardClick, hideCelebration = false, onMenuClick, onA
               )}
             </AnimatePresence>
 
-            {/* A single viewport morphs between the strip, calendar and month picker. */}
+            {/* Panels expand/collapse in normal flow; the date strip follows the closing panel. */}
             <CalendarTransition viewKey={showPanel ? (ymMode ? 'year-month' : 'calendar') : 'strip'}>
               {showPanel ? (
                 <div className="border-b border-hairline">
