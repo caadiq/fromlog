@@ -17,6 +17,7 @@ done
 `PLAYWRIGHT_MODULE` 미지정 시 `require('playwright')`, `CHROMIUM_PATH` 미지정 시 Playwright 기본 Chromium을 사용합니다. 프로젝트 런타임 의존성에 Playwright를 추가하지 않습니다.
 
 - `base.cjs`: 합성 데이터, 가짜 로그인 상태, 모든 API 응답·변경 요청 기록, 외부 네트워크 차단.
+- `session-recovery.cjs`: PC·모바일 탭 재열기, 일시적 통신/503 자동 재시도, BFCache 복원, 401 만료, 오프라인 재연결, 확인 요청 타임아웃. `node frontend/test/pc-admin/session-recovery.cjs`로 실행한다.
 - `verify.cjs`: 영상 미리보기 경쟁, 저장/삭제, 모달, 목록 조회 실패·재시도.
 - `flows.cjs`: 큐·봇·고정 링크·테마의 정상/실패/지연 흐름.
 - `extended.cjs`: 상세 조회 실패, 편집 저장, 로그, 빈 상태, 동작 줄이기와 모바일 공유 확인창.
