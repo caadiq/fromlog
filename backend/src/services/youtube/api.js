@@ -1,3 +1,4 @@
+import { diagnosticFetch, annotateResponseError } from '../../utils/requestDiagnostics.js';
 import config from '../../config/index.js';
 import { formatDate, formatTime } from '../../utils/date.js';
 
@@ -9,11 +10,11 @@ async function readApiResponse(res) {
   let data;
   try { data = await res.json(); }
   catch (err) {
-    if (res.ok === false) throw Object.assign(new Error(`YouTube API HTTP ${res.status}`, { cause: err }), { status: res.status });
+    if (res.ok === false) throw annotateResponseError(Object.assign(new Error(`YouTube API HTTP ${res.status}`, { cause: err }), { status: res.status }), res);
     throw err;
   }
   if (data.error || res.ok === false) {
-    throw Object.assign(new Error(data.error?.message || `YouTube API HTTP ${res.status}`), { status: data.error?.code || res.status });
+    throw annotateResponseError(Object.assign(new Error(data.error?.message || `YouTube API HTTP ${res.status}`), { status: data.error?.code || res.status, apiReason: data.error?.errors?.[0]?.reason }), res);
   }
   return data;
 }
@@ -23,7 +24,7 @@ async function readApiResponse(res) {
  * 타임아웃이 있는 fetch (업스트림 행으로 봇/요청이 무한 대기하는 것 방지)
  */
 async function fetchWithTimeout(url, options = {}) {
-  return fetch(url, { ...options, signal: AbortSignal.timeout(FETCH_TIMEOUT) });
+  return diagnosticFetch(url, options, { service: 'youtube', timeoutMs: FETCH_TIMEOUT });
 }
 
 /**
@@ -132,7 +133,7 @@ export async function fetchShortsLinkedVideo(videoId) {
     },
   });
   if ((res.status >= 300 && res.status < 400) || res.status === 404) return null;
-  if (res.status !== 200) throw new Error(`YouTube related video HTTP ${res.status}`);
+  if (res.status !== 200) throw annotateResponseError(Object.assign(new Error(`YouTube related video HTTP ${res.status}`), { status: res.status }), res);
   const html = await res.text();
   const m = html.match(
     /"watchEndpoint":\{"videoId":"([\w-]{11})"\}\}\},"accessibilityText":"((?:[^"\\]|\\.)*)"/

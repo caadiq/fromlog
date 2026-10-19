@@ -1,3 +1,4 @@
+import { diagnosticFetch, annotateResponseError } from '../../utils/requestDiagnostics.js';
 import { parseNitterDateTime } from '../../utils/date.js';
 
 const FETCH_TIMEOUT = 10000; // 10초
@@ -6,20 +7,11 @@ const FETCH_TIMEOUT = 10000; // 10초
  * 타임아웃이 적용된 fetch
  */
 async function fetchWithTimeout(url, timeout = FETCH_TIMEOUT) {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    return res;
-  } catch (err) {
-    if (err.name === 'AbortError' || err.name === 'TimeoutError') {
-      throw new Error('요청 타임아웃');
-    }
-    throw err;
+  const res = await diagnosticFetch(url, {}, { service: 'nitter', timeoutMs: timeout });
+  if (!res.ok) {
+    throw annotateResponseError(Object.assign(new Error(`HTTP ${res.status}`), { status: res.status }), res);
   }
+  return res;
 }
 
 /**

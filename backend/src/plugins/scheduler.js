@@ -1,3 +1,4 @@
+import { buildErrorDetails } from '../utils/requestDiagnostics.js';
 import fp from 'fastify-plugin';
 import cron from 'node-cron';
 import staticBots from '../config/bots.js';
@@ -36,20 +37,6 @@ export function recoveryDelayMs(attempt) {
 }
 
 
-
-/**
- * 에러 객체에서 활동 로그용 details 구성
- * - err.cause(Node fetch failed의 진짜 원인 등), err.code를 함께 포함
- */
-function buildErrorDetails(err) {
-  const d = { error: err.message };
-  if (err.code) d.code = err.code;
-  if (err.cause) {
-    d.cause = err.cause.message || String(err.cause);
-    if (err.cause.code) d.causeCode = err.cause.code;
-  }
-  return d;
-}
 
 /**
  * 봇 실패 원인을 사람이 읽을 수 있는 사유 + 조치로 분류 (푸시 알림용)
@@ -401,7 +388,7 @@ async function schedulerPlugin(fastify, opts) {
           recoveryStartedAt: pending.startedAt, recoveryAttempts: attempts,
         }, generation);
         if (generations.get(botId) !== generation) return { ok: false, err };
-        fastify.log.warn(`[${botId}] 통신 오류: ${pending.nextRetryAt} 이후 자동 재시도`);
+        fastify.log.warn({ botId, attempt: attempts, diagnostics: buildErrorDetails(err) }, `[${botId}] 통신 오류: ${pending.nextRetryAt} 이후 자동 재시도`);
         if (!recovery) await recoveryNotice(botId, bot, true, err);
         return { ok: false, err };
       }
@@ -414,7 +401,7 @@ async function schedulerPlugin(fastify, opts) {
         consecutiveErrors,
       }, generation);
       if (generations.get(botId) !== generation) return { ok: false, err };
-      fastify.log.error(`[${botId}] 동기화 오류 (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS}): ${err.message}`);
+      fastify.log.error({ botId, consecutiveErrors, diagnostics: buildErrorDetails(err) }, `[${botId}] 동기화 오류 (${consecutiveErrors}/${MAX_CONSECUTIVE_ERRORS})`);
       if (consecutiveErrors === 1) {
         logActivity(fastify.db, {
           actor: botId,

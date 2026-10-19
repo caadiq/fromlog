@@ -43,3 +43,15 @@ test('YouTube failures preserve HTTP status for automatic recovery, including HT
   globalThis.fetch = async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError('HTML response'); } });
   await assert.rejects(fetchVideoInfo('abcdefghijk'), err => err.status === 502 && /HTTP 502/.test(err.message));
 });
+
+test('API diagnostics record endpoint, Google reason and status without query credentials', async t => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'Quota exceeded', code: 403, errors: [{ reason: 'quotaExceeded' }] } }) }));
+  await assert.rejects(fetchVideoInfo('abcdefghijk'), err => {
+    assert.equal(err.apiReason, 'quotaExceeded');
+    assert.equal(err.request.path, '/youtube/v3/videos');
+    assert.equal(err.request.status, 403);
+    assert.equal(err.request.phase, 'api-response');
+    assert.doesNotMatch(JSON.stringify(err.request), /key=|abcdefghijk/);
+    return true;
+  });
+});
