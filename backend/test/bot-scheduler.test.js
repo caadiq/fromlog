@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import cron from 'node-cron';
 import schedulerPlugin, { botAlertLabel, describeBotError, isTransientBotError, recoveryDelayMs } from '../src/plugins/scheduler.js';
 
-async function fixture(t, weekly = false) {
+async function fixture(t, weekly = false, type = 'youtube') {
   const tasks = [], intervals = new Map(), hooks = {}, values = new Map();
   let calls = 0, resolve, reject;
   const alerts = [];
-  const row = { id: 1, channel_id: 'channel', channel_name: 'Test', enabled: 1, cron_interval: 60,
+  const row = { id: 1, username: 'test', channel_id: 'channel', channel_name: 'Test', enabled: 1, cron_interval: 60,
     weekly_schedule_config: weekly ? JSON.stringify({ dayOfWeek: 4, startTime: '19:00', intervalSeconds: 30, durationMinutes: 1 }) : null };
   t.mock.method(cron, 'schedule', (expression, callback) => {
     assert.equal(cron.validate(expression), true, expression);
@@ -17,14 +17,15 @@ async function fixture(t, weekly = false) {
   t.mock.method(globalThis, 'setInterval', callback => { const key = {}; intervals.set(key, callback); return key; });
   t.mock.method(globalThis, 'clearInterval', key => intervals.delete(key));
   const fastify = {
-    db: { query: async (sql, params) => { if (sql === 'SELECT * FROM bot_youtube') return [[row]]; if (sql.startsWith('UPDATE bot_youtube')) row.enabled = params[0]; return [[]]; } },
+    db: { query: async (sql, params) => { if (sql === `SELECT * FROM bot_${type}`) return [[row]]; if (sql.startsWith(`UPDATE bot_${type}`)) row.enabled = params[0]; return [[]]; } },
     redis: { get: async key => values.get(key), set: async (key, value) => values.set(key, value) },
     youtubeBot: { syncNewVideos: async () => { calls++; return new Promise((r, j) => { resolve = r; reject = j; }); } },
     log: { info() {}, warn() {}, error() {} },
     decorate(key, value) { this[key] = value; }, addHook(key, fn) { hooks[key] = fn; },
   };
+  fastify.xBot = { syncNewTweets: fastify.youtubeBot.syncNewVideos };
   await schedulerPlugin(fastify, { sendOpsAlert: async (db, payload) => { alerts.push(payload); return { sent: 1, failed: 0 }; } });
-  await fastify.scheduler.startBot('youtube-1', { runImmediately: false });
+  await fastify.scheduler.startBot(`${type}-1`, { runImmediately: false });
   t.after(() => hooks.onClose());
   return { fastify, tasks, intervals, values, row, alerts, reject: err => reject(err), calls: () => calls, resolve: result => resolve(result), sweep: () => tasks[1].callback(), run: () => tasks.filter(task => !task.stopped && task.expression !== '* * * * *' && task.expression !== '5 0 * * *').at(-1).callback(), close: () => hooks.onClose() };
 }
@@ -240,4 +241,31 @@ test('bot alerts distinguish X and YouTube accounts with the same display name',
   assert.equal(botAlertLabel('youtube-1', { type: 'youtube', channelName: 'fromis_9' }), 'YouTube 봇 · fromis_9');
   assert.equal(botAlertLabel('festival-1', { type: 'festival', name: 'DC 일정' }), '일정 수집 봇 · DC 일정');
   assert.equal(botAlertLabel('x-1'), 'X 봇 · x-1');
+});
+
+test('X persists one alert across flapping and only announces a stable recovery', async t => {
+  const start = 1000000;
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const f = await fixture(t, false, 'x');
+  async function tick(minutes, failed) {
+    t.mock.timers.setTime(start + minutes * 60000);
+    const run = f.run();
+    if (failed) f.reject(new Error('request timeout')); else f.resolve({ addedCount: 0 });
+    await run;
+  }
+  await tick(0, true); assert.equal(f.alerts.length, 0);
+  await tick(2, false); assert.equal(f.alerts.length, 0);
+  await tick(3, true);
+  await tick(5, false);
+  await tick(6, true); assert.equal(f.alerts.length, 1);
+  let saved = JSON.parse(f.values.get('bot:status:x-1'));
+  assert.equal(saved.xAlertIncident.notified, true);
+  await tick(8, false); assert.equal(f.alerts.length, 1);
+  await tick(9, true); assert.equal(f.alerts.length, 1);
+  await tick(11, false);
+  await tick(12, false);
+  await tick(16, false); assert.equal(f.alerts.length, 2);
+  assert.equal(f.alerts[1].data.kind, 'bot_recovered');
+  saved = JSON.parse(f.values.get('bot:status:x-1'));
+  assert.equal(saved.xAlertIncident, null);
 });

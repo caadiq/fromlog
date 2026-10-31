@@ -1,7 +1,7 @@
 import { diagnosticFetch, annotateResponseError } from '../../utils/requestDiagnostics.js';
 import { parseNitterDateTime } from '../../utils/date.js';
 
-const FETCH_TIMEOUT = 10000; // 10초
+const FETCH_TIMEOUT = 20000; // Allow slow upstream responses before entering recovery.
 
 /**
  * 타임아웃이 적용된 fetch

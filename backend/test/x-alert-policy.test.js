@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextXBotAlert as step } from '../src/utils/xBotAlertPolicy.js';
+const minute = 60000;
+test('brief failures recover silently; sustained failures alert once', () => {
+  let r = step(null, true, 0);
+  assert.equal(r.notice, null);
+  r = step(r.state, false, minute);
+  r = step(r.state, false, 3 * minute);
+  r = step(r.state, false, 6 * minute);
+  assert.equal(r.state, null); assert.equal(r.notice, null);
+  r = step(null, true, 0);
+  r = step(r.state, true, 5 * minute);
+  assert.equal(r.notice, 'failure');
+  r = step(r.state, true, 35 * minute);
+  assert.equal(r.notice, null);
+});
+test('flapping is one incident and restart preserves alert suppression until stable', () => {
+  let r = step(null, true, 0);
+  r = step(r.state, false, minute);
+  r = step(r.state, true, 2 * minute);
+  r = step(r.state, false, 3 * minute);
+  r = step(r.state, true, 4 * minute);
+  assert.equal(r.notice, 'failure');
+  r = step(JSON.parse(JSON.stringify(r.state)), false, 5 * minute);
+  assert.equal(r.notice, null);
+  r = step(r.state, true, 6 * minute);
+  assert.equal(r.notice, null);
+  r = step(r.state, false, 7 * minute);
+  r = step(r.state, false, 9 * minute);
+  r = step(r.state, false, 12 * minute);
+  assert.equal(r.notice, 'recovered'); assert.equal(r.state, null);
+  assert.equal(step(null, false, 13 * minute).notice, null);
+});
+test('old failures expire from the ten minute window', () => {
+  let r = step(null, true, 0);
+  r = step(r.state, false, minute);
+  r = step(r.state, true, 12 * minute);
+  assert.equal(r.notice, null); assert.deepEqual(r.state.failures, [12 * minute]);
+});

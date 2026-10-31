@@ -1,3 +1,4 @@
+import { nextXBotAlert } from '../utils/xBotAlertPolicy.js';
 import { buildErrorDetails } from '../utils/requestDiagnostics.js';
 import fp from 'fastify-plugin';
 import cron from 'node-cron';
@@ -356,7 +357,14 @@ async function schedulerPlugin(fastify, opts) {
         clearInterval(burstTimers.get(botId).timer);
         burstTimers.delete(botId);
       }
-      if (recovery) await recoveryNotice(botId, bot, false);
+      if (bot.type === 'x') {
+        const status = await getStatus(botId);
+        if (generations.get(botId) !== generation) return { ok: true, addedCount: 0, foundTarget: false };
+        const alert = nextXBotAlert(status.xAlertIncident, false);
+        await updateStatus(botId, { xAlertIncident: alert.state }, generation);
+        if (generations.get(botId) !== generation) return { ok: true, addedCount: 0, foundTarget: false };
+        if (recovery || alert.notice === 'recovered') await recoveryNotice(botId, bot, false, null, alert.notice === 'recovered');
+      } else if (recovery) await recoveryNotice(botId, bot, false);
       await updateStatus(botId, { lastSyncDuration: Date.now() - startedAt }, generation);
       fastify.log.info(`[${botId}] 동기화 완료: ${addedCount}개 추가`);
       if (addedCount > 0) {
@@ -389,7 +397,12 @@ async function schedulerPlugin(fastify, opts) {
         }, generation);
         if (generations.get(botId) !== generation) return { ok: false, err };
         fastify.log.warn({ botId, attempt: attempts, diagnostics: buildErrorDetails(err) }, `[${botId}] 통신 오류: ${pending.nextRetryAt} 이후 자동 재시도`);
-        if (!recovery) await recoveryNotice(botId, bot, true, err);
+        if (bot.type === 'x') {
+          const alert = nextXBotAlert(prev.xAlertIncident, true);
+          await updateStatus(botId, { xAlertIncident: alert.state }, generation);
+          if (generations.get(botId) !== generation) return { ok: false, err };
+          if (!recovery || alert.notice === 'failure') await recoveryNotice(botId, bot, true, err, alert.notice === 'failure');
+        } else if (!recovery) await recoveryNotice(botId, bot, true, err);
         return { ok: false, err };
       }
       recoveries.delete(botId);
@@ -446,17 +459,18 @@ async function schedulerPlugin(fastify, opts) {
     }
   }
 
-  async function recoveryNotice(botId, bot, waiting, err) {
+  async function recoveryNotice(botId, bot, waiting, err, sendPush = true) {
     const name = botAlertLabel(botId, bot);
-    const summary = waiting ? `${name} — 수집 오류 · 자동 복구 대기` : `${name} — 복구 완료 · 수집 재개`;
+    const summary = waiting ? `${name} — 수집 오류 · 자동 복구 대기` : bot.type === 'x' && !sendPush ? `${name} — 재시도 성공 · 연결 안정화 확인 중` : `${name} — 복구 완료 · 수집 재개`;
     await logActivity(fastify.db, {
       actor: botId, action: 'update', category: 'bot', summary,
       details: waiting ? buildErrorDetails(err) : { recovered: true },
     });
+    if (!sendPush) return;
     try {
       await notify(fastify.db, {
-        title: summary,
-        body: waiting ? '해당 봇이 수집 대상에 연결하지 못해 자동 재시도 중입니다. 재시도 간격은 최대 30분입니다.' : '해당 봇의 동기화가 정상 완료되어 기존 수집 주기로 돌아갑니다.',
+        title: bot.type === 'x' ? `${name} — ${waiting ? '연결 불안정 지속 · 자동 재시도 중' : '연결 안정화 확인 · 수집 정상화'}` : summary,
+        body: bot.type === 'x' ? (waiting ? '5분 이상 실패가 이어지거나 10분 안에 3회 이상 실패했습니다. 자동으로 재시도하며, 연결이 안정되면 알려드립니다.' : '5분 이상 실패 없이 3회 이상 수집에 성공했습니다.') : (waiting ? '해당 봇이 수집 대상에 연결하지 못해 자동 재시도 중입니다. 재시도 간격은 최대 30분입니다.' : '해당 봇의 동기화가 정상 완료되어 기존 수집 주기로 돌아갑니다.'),
         data: { botId, kind: waiting ? 'bot_recovering' : 'bot_recovered' },
       });
     } catch (err) { fastify.log.warn(`[${botId}] 복구 상태 알림 실패: ${err.message}`); }
@@ -566,7 +580,7 @@ async function schedulerPlugin(fastify, opts) {
 
     tasks.set(botId, task);
     // 수동 시작은 새 출발 — 자동 정지로 누적된 연속 실패 카운터/에러 초기화
-    await updateStatus(botId, { status: recoveries.has(botId) ? 'recovering' : 'running', ...(resetErrors ? { consecutiveErrors: 0, errorMessage: null, nextRetryAt: null, recoveryStartedAt: null, recoveryAttempts: 0 } : {}) });
+    await updateStatus(botId, { status: recoveries.has(botId) ? 'recovering' : 'running', ...(resetErrors ? { xAlertIncident: null, consecutiveErrors: 0, errorMessage: null, nextRetryAt: null, recoveryStartedAt: null, recoveryAttempts: 0 } : {}) });
     fastify.log.info(`[${botId}] 스케줄 시작 (cron: ${bot.cron})`);
 
     // Resume the latest scheduled window, including one crossing midnight.
@@ -605,7 +619,7 @@ async function schedulerPlugin(fastify, opts) {
     }
     // DB enabled 비활성화
     await setEnabled(botId, false);
-    await updateStatus(botId, { status: 'stopped', nextRetryAt: null, recoveryStartedAt: null, recoveryAttempts: 0 });
+    await updateStatus(botId, { status: 'stopped', xAlertIncident: null, nextRetryAt: null, recoveryStartedAt: null, recoveryAttempts: 0 });
     if (alerts) await alerts.cancel(botId);
     fastify.log.info(`[${botId}] 스케줄 정지`);
   }
@@ -624,7 +638,7 @@ async function schedulerPlugin(fastify, opts) {
         }
       } else {
         recoveries.delete(bot.id);
-        await updateStatus(bot.id, { status: 'stopped', nextRetryAt: null, recoveryStartedAt: null, recoveryAttempts: 0 });
+        await updateStatus(bot.id, { status: 'stopped', xAlertIncident: null, nextRetryAt: null, recoveryStartedAt: null, recoveryAttempts: 0 });
       }
     }
 
