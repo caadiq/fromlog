@@ -1,10 +1,38 @@
 /**
  * 봇 테이블 컴포넌트 — 에디토리얼 리뉴얼 (design-drafts/ADM_bots 시안)
  */
-import { memo } from 'react';
+import { memo, useId } from 'react';
+import { Pause, Play, RefreshCw, Pencil, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Tooltip } from '@/components/common';
 import { WEEKDAYS } from '@/constants';
+
+// Match the schedule list's always-visible 36px actions.
+function BotActionButton({ label, danger = false, active = false, children, ...props }) {
+  const tooltipId = useId();
+  return (
+    <span className="group relative inline-flex shrink-0">
+      <button
+        type="button"
+        aria-label={label}
+        aria-describedby={tooltipId}
+        {...props}
+        className={`flex h-9 w-9 items-center justify-center border border-hairline bg-white text-esub transition-colors hover:border-faint hover:bg-canvas hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 ${
+          danger ? '!text-[#95655f] hover:!border-[#E3C2BC] hover:!bg-[#FFF1EF] hover:!text-[#B23930]' : active ? '!text-green-deep' : ''
+        }`}
+      >
+        {children}
+      </button>
+      <span
+        id={tooltipId}
+        role="tooltip"
+        className="pointer-events-none invisible absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 whitespace-nowrap bg-ink px-2.5 py-1.5 text-[13px] font-semibold text-white opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 motion-reduce:transition-none"
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
 
 // 특정 요일 집중 폴링(weekly) 봇의 툴팁 문구
 function weeklyTooltip(w) {
@@ -82,6 +110,9 @@ export const BotTableRow = memo(function BotTableRow({
   formatInterval,
 }) {
   const canManage = bot.type === 'youtube' || bot.type === 'x' || bot.type === 'festival';
+  const isRunning = ['running', 'recovering'].includes(bot.status);
+  const isSyncing = syncing === bot.id;
+  const ToggleIcon = isRunning ? Pause : Play;
 
   return (
     <motion.tr
@@ -128,41 +159,32 @@ export const BotTableRow = memo(function BotTableRow({
         {bot.status === 'recovering' && <span className="mt-1 block text-[13px] text-[#8A6D1B]">자동 재시도 · {formatTime(bot.next_retry_at)}</span>}
       </td>
       <td className="px-2 py-[15px]">
-        <div className="flex items-baseline justify-end gap-3">
-          {/* 시작/정지 */}
-          <button
-            disabled={busy} onClick={() => onToggle(bot.id, bot.status, bot.name)}
-            className={`text-[13.5px] font-bold transition-colors ${
-              ['running', 'recovering'].includes(bot.status) ? 'text-mute hover:text-ink' : 'text-primary hover:text-green-deep'
-            }`}
+        <div className="flex items-center justify-end gap-1.5" role="group" aria-label={`${bot.name} 액션`}>
+          <BotActionButton
+            label={isRunning ? '정지' : '시작'}
+            active={!isRunning}
+            disabled={busy || isSyncing}
+            onClick={() => onToggle(bot.id, bot.status, bot.name)}
           >
-            {['running', 'recovering'].includes(bot.status) ? '정지' : '시작'}
-          </button>
-          {/* 전체 동기화 */}
-          <button
+            <ToggleIcon size={16} strokeWidth={1.7} aria-hidden="true" />
+          </BotActionButton>
+          <BotActionButton
+            label={isSyncing ? '동기화 중' : '동기화'}
+            disabled={busy || isSyncing}
+            aria-busy={isSyncing}
             onClick={() => onSync(bot.id)}
-            disabled={busy || syncing === bot.id}
-            className="text-[13.5px] font-bold text-mute transition-colors hover:text-ink disabled:opacity-50"
           >
-            {syncing === bot.id ? '동기화 중...' : '동기화'}
-          </button>
-          {/* 수정 (YouTube, X, 축제) */}
+            <RefreshCw size={16} strokeWidth={1.7} aria-hidden="true" className={isSyncing ? 'animate-spin motion-reduce:animate-none' : ''} />
+          </BotActionButton>
           {canManage && onEdit && (
-            <button
-              disabled={busy} onClick={() => onEdit(bot)}
-              className="text-[13.5px] font-bold text-mute transition-colors hover:text-ink"
-            >
-              수정
-            </button>
+            <BotActionButton label="수정" disabled={busy || isSyncing} onClick={() => onEdit(bot)}>
+              <Pencil size={16} strokeWidth={1.7} aria-hidden="true" />
+            </BotActionButton>
           )}
-          {/* 삭제 (YouTube, X, 축제) */}
           {canManage && onDelete && (
-            <button
-              disabled={busy} onClick={() => onDelete(bot)}
-              className="text-[13.5px] font-bold text-[#C97070] transition-colors hover:text-[#C0392B]"
-            >
-              삭제
-            </button>
+            <BotActionButton label="삭제" danger disabled={busy || isSyncing} onClick={() => onDelete(bot)}>
+              <Trash2 size={16} strokeWidth={1.7} aria-hidden="true" />
+            </BotActionButton>
           )}
         </div>
       </td>
