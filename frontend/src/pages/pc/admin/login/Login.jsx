@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores';
 import { useRedirectIfAuthenticated, useGoogleSignIn } from '@/hooks/pc/admin';
 import { useDocumentTitle } from '@/hooks/common';
 import { EASE } from '@/components/editorial';
+import AdminSessionStatus from '@/components/common/AdminSessionStatus';
 import * as authApi from '@/api/admin/auth';
 
 function AdminLogin({ mobile = false }) {
@@ -21,7 +22,9 @@ function AdminLogin({ mobile = false }) {
   const [showPassword, setShowPassword] = useState(false);
 
   // 이미 로그인된 경우 리다이렉트
-  const { isLoading: checkingAuth } = useRedirectIfAuthenticated();
+  const auth = useRedirectIfAuthenticated();
+  // Keep the form hidden until verification and the redirect have both settled.
+  const checkingAuth = auth.isLoading || auth.isAuthenticated || auth.isError;
 
   // 로그인 mutation
   const loginMutation = useMutation({
@@ -49,11 +52,7 @@ function AdminLogin({ mobile = false }) {
 
   // 인증 확인 중 로딩 화면
   if (checkingAuth) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-paper">
-        <span className="text-[14.5px] text-mute">로딩 중...</span>
-      </div>
-    );
+    return <AdminSessionStatus auth={auth} />;
   }
 
   return (

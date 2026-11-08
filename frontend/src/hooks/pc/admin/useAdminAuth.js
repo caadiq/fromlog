@@ -80,5 +80,9 @@ export function useRedirectIfAuthenticated(redirectTo = '/admin/dashboard') {
   return {
     isLoading: !!session.token && session.isPending,
     isAuthenticated: !!session.token && !!session.data?.valid && !session.isError,
+    isError: !!session.token && session.isError && session.error?.status !== 401,
+    retry: session.refetch,
+    isFetching: session.isFetching,
+    isPaused: session.fetchStatus === 'paused',
   };
 }

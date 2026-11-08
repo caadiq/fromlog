@@ -14,6 +14,46 @@ async function close(f) { assert.deepEqual(f.errors, []); assert.equal(f.state.w
 (async () => {
   const browser = await launch();
   try {
+    // Observe every DOM commit: the form must never flash during verification/redirect.
+    for (const mobile of [true, false]) {
+      const f = await fixture(browser, mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+      await f.context.addInitScript(() => {
+        window.loginFormSeen = false;
+        new MutationObserver(() => {
+          if (document.querySelector('#admin-username')) window.loginFormSeen = true;
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await f.page.goto(origin + '/admin'); await ready(f.page, mobile);
+      assert.equal(await f.page.evaluate(() => window.loginFormSeen), false);
+      // A warm verification cache must also redirect without rendering the form.
+      await f.page.evaluate(() => { window.loginFormSeen = false; });
+      await f.page.evaluate(() => {
+        history.pushState({}, '', '/admin');
+        dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await ready(f.page, mobile);
+      assert.equal(await f.page.evaluate(() => window.loginFormSeen), false);
+      await close(f); console.log('PASS login form never flashes', { mobile });
+    }
+
+    // Verification errors keep the retry screen; only 401 reveals the login form.
+    for (const status of [503, 401]) {
+      const f = await fixture(browser, { width: 390, height: 844 });
+      f.state.override = ({ p }) => p === '/auth/verify' ? { status, body: { error: 'Verification failure' } } : null;
+      await f.page.goto(origin + '/admin');
+      if (status === 503) {
+        await errorScreen(f.page).waitFor();
+        assert.equal(await f.page.locator('#admin-username').count(), 0);
+        f.state.override = null;
+        await f.page.getByRole('button', { name: '다시 시도' }).click();
+        await ready(f.page);
+      } else {
+        await f.page.locator('#admin-username').waitFor();
+        assert.equal(await savedToken(f.page), null);
+      }
+      await close(f); console.log('PASS login verification failure', status);
+    }
+
     // Persisted login survives a closed/reopened tab and two temporary server failures.
     for (const mobile of [true, false]) {
       const f = await fixture(browser, mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
