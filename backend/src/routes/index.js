@@ -1,3 +1,4 @@
+import scheduleBotsRoutes from './admin/schedule-bots.js';
 import schedulePosterRoutes from './admin/schedule-posters.js';
 import instagramAdminRoutes from './admin/instagram.js';
 import authRoutes from './auth.js';
@@ -71,6 +72,7 @@ export default async function routes(fastify) {
 
   // 관리자 - 축제 봇 라우트
   fastify.register(festivalBotsRoutes, { prefix: '/admin/festival-bots' });
+  fastify.register(scheduleBotsRoutes, { prefix: '/admin/schedule-bots' });
 
   // 관리자 - YouTube 라우트
   fastify.register(youtubeAdminRoutes, { prefix: '/admin/youtube' });

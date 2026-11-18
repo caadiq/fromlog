@@ -1,19 +1,20 @@
 import useMobileBotDialog from './useMobileBotDialog';
 /**
- * 일정 수집 봇 추가/수정 다이얼로그
+ * 일정 수집 봇 수정 다이얼로그
  */
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { X, ChevronDown, Loader2, CalendarDays } from 'lucide-react';
-import { getFestivalBot, createFestivalBot, updateFestivalBot } from '@/api/admin/bots';
+import { getFestivalBot, updateFestivalBot } from '@/api/admin/bots';
 import { FESTIVAL_INTERVAL_OPTIONS as INTERVAL_OPTIONS } from '@/constants/bots';
 import Dropdown from '../common/PortalDropdown';
 import { useDialogBackClose } from '@/hooks/common';
 
 
 function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = false }) {
+  isOpen = isOpen && Boolean(botId);
   // 뒤로가기 시 페이지 이동 대신 다이얼로그만 닫기
   useDialogBackClose(isOpen, () => { if (submitting) return false; onClose(); });
   const mobileRef = useMobileBotDialog(isOpen, mobile, () => { if (submitting) return false; onClose(); });
@@ -21,7 +22,6 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
 
   const queryClient = useQueryClient();
   const reducedMotion = useReducedMotion();
-  const isEdit = !!botId;
   const [loadedBotId, setLoadedBotId] = useState(undefined);
 
   // 폼 상태
@@ -39,7 +39,7 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
     staleTime: 0,
   });
 
-  const formReady = loadedBotId === botId && (!isEdit || Boolean(bot)) && !botError;
+  const formReady = loadedBotId === botId && Boolean(bot) && !botError;
 
   // 다이얼로그 열릴 때 데이터 설정
   useEffect(() => {
@@ -51,13 +51,7 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
       setSearchUrl(bot.search_url || '');
       setInterval(bot.cron_interval || 360);
       setLoadedBotId(botId);
-    } else if (!botId) {
-      // 추가 모드
-      setName('');
-      setSearchUrl('');
-      setInterval(360);
     }
-    if (!botId) setLoadedBotId(botId);
   }, [isOpen, bot, botId]);
 
   // 제출
@@ -74,11 +68,7 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
         cron_interval: interval,
       };
 
-      if (isEdit) {
-        await updateFestivalBot(botId, data);
-      } else {
-        await createFestivalBot(data);
-      }
+      await updateFestivalBot(botId, data);
 
       queryClient.invalidateQueries({ queryKey: ['admin', 'bots'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'festival-bot'] });
@@ -110,7 +100,7 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
             exit={mobile ? { y: 0, transition: { duration: 0 } } : { scale: 0.95, opacity: 0 }}
             transition={mobile ? { duration: 0 } : undefined}
             ref={mobileRef}
-            role="dialog" aria-modal="true" aria-label={isEdit ? '일정 수집 봇 수정' : '일정 수집 봇 추가'} tabIndex={-1}
+            role="dialog" aria-modal="true" aria-label="일정 수집 봇 수정" tabIndex={-1}
             className={`mx-4 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden border border-ink bg-white ${mobile ? 'mobile-bot-editor' : ''}`}
             onClick={(e) => e.stopPropagation()}
           >
@@ -121,7 +111,7 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
                   <CalendarDays size={19} className="text-[#8A6D1B]" />
                 </div>
                 <h2 className="text-[17.5px] font-extrabold tracking-[-0.3px] text-ink">
-                  {isEdit ? '일정 수집 봇 수정' : '일정 수집 봇 추가'}
+                  일정 수집 봇 수정
                 </h2>
               </div>
               <button
@@ -208,7 +198,7 @@ function FestivalBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = 
                 className="flex items-center gap-2 bg-ink px-5 py-2.5 text-[13px] font-extrabold tracking-k1 text-white transition-colors hover:bg-ebody disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting && <Loader2 size={16} className="animate-spin" />}
-                {isEdit ? '수정' : '추가'}
+                수정
               </button>
             </div>
           </motion.div>

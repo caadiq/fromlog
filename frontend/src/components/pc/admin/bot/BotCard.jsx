@@ -42,6 +42,7 @@ function weeklyTooltip(w) {
 
 // weekly면 폴링 간격(초)만 보여주고 요일/시각은 툴팁으로, 아니면 분 간격
 function renderInterval(bot, formatInterval) {
+  if (bot.type === 'schedule') return bot.interval_weeks === 2 ? '격주' : '매주';
   const w = bot.weekly_schedule_config;
   if (w && w.dayOfWeek !== undefined && w.startTime) {
     return (
@@ -109,7 +110,7 @@ export const BotTableRow = memo(function BotTableRow({
   formatTime,
   formatInterval,
 }) {
-  const canManage = bot.type === 'youtube' || bot.type === 'x' || bot.type === 'festival';
+  const canManage = bot.type === 'youtube' || bot.type === 'x' || bot.type === 'festival' || bot.type === 'schedule';
   const isRunning = ['running', 'recovering'].includes(bot.status);
   const isSyncing = syncing === bot.id;
   const ToggleIcon = isRunning ? Pause : Play;
@@ -124,6 +125,9 @@ export const BotTableRow = memo(function BotTableRow({
     >
       <td className="px-2 py-[15px]">
         <span className="block truncate text-[15.5px] font-extrabold text-ink">{bot.name}</span>
+        {bot.type === 'schedule' && <span className="mt-1 block text-[13px] text-mute">
+          {bot.next_date ? `다음 일정 ${bot.next_date}` : '반복 종료'}
+        </span>}
       </td>
       <td className="px-2 py-[15px]">
         <span

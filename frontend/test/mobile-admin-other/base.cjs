@@ -6,7 +6,7 @@ async function fixture(browser, viewport = {width:390,height:844}) {
   await p.clock.setFixedTime(new Date('2026-09-27T12:00:00+09:00'));
   s.calls=[];s.respond=null;s.failWrite=false;s.delayWrite=0;
   s.videos=Array.from({length:41},(_,i)=>({videoId:`testvideo${String(i).padStart(2,'0')}`,title:`검증 영상 ${i}`,channelName:'검증 채널',publishedAt:'2026-09-27T03:00:00Z',category:'variety',videoType:'video'}));
-  s.bots=['youtube','x','festival','meilisearch'].map((type,i)=>({id:`${type}-${i+1}`,db_id:i+1,type,name:`검증 ${type}`,status:'running',check_interval:5,schedules_added:3,last_added_count:1,last_check_at:'2026-09-27T03:00:00Z'}));
+  s.bots=['youtube','x','festival','meilisearch','schedule'].map((type,i)=>({id:`${type}-${i+1}`,db_id:i+1,type,name:`검증 ${type}`,status:'running',check_interval:5,schedules_added:3,last_added_count:1,last_check_at:'2026-09-27T03:00:00Z'}));
   s.links=[{id:1,title:'첫째 링크',url:'https://example.com/1',enabled:true,startsAt:null,endsAt:null},{id:2,title:'둘째 링크',url:'https://example.com/2',enabled:false,startsAt:null,endsAt:null}];
   s.logs=Array.from({length:41},(_,i)=>({id:i+1,created_at:'2026-09-27T12:00:00',actor:'admin',action:'update',category:'schedule',summary:`검증 활동 ${i}`,target_type:'schedule',target_id:999,details:{text:'기록 내용',value:i}}));
   s.theme={mode:'auto',manualColor:'#548360',resolved:{primary:'#548360',soft:'#E8F2E8',deep:'#256A25',source:'auto'},autoAlbum:null};
@@ -31,7 +31,7 @@ async function fixture(browser, viewport = {width:390,height:844}) {
       if(p.includes('reextract'))return {body:{updated:2,failed:[]}};
       if(p.endsWith('/lookup'))return {body:{channelId:'channel-test',title:'조회한 채널',username:'test_account',displayName:'조회한 계정',bannerUrl:null}};
       if(/\/admin\/bots\/.+\/(stop|start)$/.test(p)){s.bots=s.bots.map(x=>x.id===p.split('/')[3]?{...x,status:p.endsWith('/stop')?'stopped':'running'}:x);return {body:{success:true}};}
-      if(method==='DELETE'&&/\/admin\/(youtube|x|festival)-bots\//.test(p)){s.bots=s.bots.filter(x=>x.db_id!==+p.split('/')[3]);return {body:{success:true}};}
+      if(method==='DELETE'&&/\/admin\/(youtube|x|festival|schedule)-bots\//.test(p)){s.bots=s.bots.filter(x=>x.db_id!==+p.split('/')[3]);return {body:{success:true}};}
       if(method==='DELETE'&&p.startsWith('/admin/videos/')){s.videos=s.videos.filter(x=>x.videoId!==p.split('/').pop());return {body:{success:true}};}
     }
     if(method==='GET'){

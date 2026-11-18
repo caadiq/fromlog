@@ -26,9 +26,15 @@ test('last video page deletion clamps to preceding page',async({page:p,state:s})
 test('bot stop start sync delete lock and error',async({page:p,state:s})=>{
  await goto(p,'/admin/schedule/bots');await p.getByRole('button',{name:'검증 youtube 정지',exact:true}).click();await p.getByRole('button',{name:'검증 youtube 시작',exact:true}).click();await p.getByRole('button',{name:'검증 youtube 정지',exact:true}).waitFor();s.delayWrite=700;await p.getByRole('button',{name:'검증 youtube 동기화'}).click();assert.ok(await p.getByRole('button',{name:'검증 x 정지'}).isDisabled());await p.waitForTimeout(900);await p.getByRole('button',{name:'검증 x 삭제'}).click();s.failWrite=true;await p.getByRole('button',{name:'삭제하기'}).click();await p.getByText('검증용 저장 실패').waitFor();s.failWrite=false;s.delayWrite=0;await p.getByRole('button',{name:'삭제하기'}).click();await p.getByRole('button',{name:'검증 x 삭제'}).waitFor({state:'hidden'});
 });
-for(const [type,label]of [['youtube','YouTube'],['x','X'],['festival','일정 수집']])test(`bot ${type} create edit`,async({page:p,state:s})=>{
+for(const [type,label]of [['youtube','YouTube'],['x','X'],['schedule','반복 일정']])test(`bot ${type} create edit`,async({page:p,state:s})=>{
  await goto(p,'/admin/schedule/bots');await p.getByRole('button',{name:'봇 추가',exact:true}).click();await p.getByRole('button',{name:`${label} 봇 추가`,exact:true}).click();
- if(type==='festival'){await p.getByPlaceholder('DC 일정 수집 봇').fill('검증 수집');await p.getByPlaceholder('https://m.dcinside.com/board/fromis9?...').fill('https://m.dcinside.com/board/fromis9');}
+ if(type==='schedule'){
+   assert.equal(await p.getByRole('button',{name:'일정 수집 봇 추가',exact:true}).count(),0);
+   await dialog(p).getByLabel('일정 제목').fill('계약결혼');
+   await dialog(p).getByLabel('방송사 / 플랫폼').fill('MBC every1');
+   await dialog(p).getByRole('button',{name:'날짜 선택',exact:true}).first().click();
+   await dialog(p).locator('[data-picker-panel]').getByRole('button',{name:'28',exact:true}).click();
+ }
  else{await p.getByPlaceholder(type==='youtube'?'studiofromis_9':'realfromis_9').fill('test_account');await dialog(p).getByRole('button',{name:'조회',exact:true}).click();}
  await dialog(p).getByRole('button',{name:'추가',exact:true}).click();await dialog(p).waitFor({state:'hidden'});assert.ok(writes(s).some(x=>x.p===`/admin/${type}-bots`));
  await p.getByRole('button',{name:`검증 ${type} 수정`,exact:true}).click();await dialog(p).getByRole('button',{name:'수정',exact:true}).click();await dialog(p).waitFor({state:'hidden'});assert.ok(writes(s).some(x=>x.p.startsWith(`/admin/${type}-bots/`)&&x.method==='PUT'));

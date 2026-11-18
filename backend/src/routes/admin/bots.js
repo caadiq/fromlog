@@ -1,3 +1,4 @@
+import { syncRecurringSchedule } from '../../services/recurringSchedules.js';
 import { errorResponse } from '../../schemas/index.js';
 import { syncAllSchedules } from '../../services/meilisearch/index.js';
 import { badRequest, notFound, serverError } from '../../utils/error.js';
@@ -10,7 +11,7 @@ const botResponse = {
   properties: {
     id: { type: 'string' },
     name: { type: 'string' },
-    type: { type: 'string', enum: ['youtube', 'x', 'meilisearch', 'festival'] },
+    type: { type: 'string', enum: ['youtube', 'x', 'meilisearch', 'festival', 'schedule'] },
     status: { type: 'string', enum: ['running', 'stopped', 'error', 'recovering'] },
     next_retry_at: { type: ['string', 'null'], format: 'date-time' },
     last_check_at: { type: 'string', format: 'date-time' },
@@ -37,6 +38,8 @@ const botResponse = {
     text_filters: { type: 'array', items: { type: 'string' } },
     // 축제 봇 전용 필드
     search_url: { type: 'string' },
+    interval_weeks: { type: 'integer' },
+    next_date: { type: ['string', 'null'] },
   },
 };
 
@@ -64,7 +67,7 @@ export default async function botsRoutes(fastify) {
     schema: {
       tags: ['admin/bots'],
       summary: '봇 목록 조회',
-      description: '등록된 모든 봇(YouTube, X)의 상태를 조회합니다.',
+      description: '등록된 모든 봇의 상태를 조회합니다.',
       security: [{ bearerAuth: [] }],
       response: {
         200: {
@@ -144,6 +147,12 @@ export default async function botsRoutes(fastify) {
         botData.db_id = bot.dbId;
         botData.search_url = bot.searchUrl;
         botData.cron_interval = checkInterval;
+      }
+
+      if (bot.type === 'schedule') {
+        botData.db_id = bot.dbId;
+        botData.interval_weeks = bot.intervalWeeks;
+        botData.next_date = bot.nextDate;
       }
 
       result.push(botData);
@@ -266,6 +275,8 @@ export default async function botsRoutes(fastify) {
         result = await fastify.xBot.syncAllTweets(bot);
       } else if (bot.type === 'festival') {
         result = await fastify.festivalBot.syncNewFestivals(bot);
+      } else if (bot.type === 'schedule') {
+        result = await syncRecurringSchedule(fastify, bot, { manual: true });
       } else if (bot.type === 'meilisearch') {
         const count = await syncAllSchedules(fastify.meilisearch, fastify.db);
         result = { addedCount: count, total: count };

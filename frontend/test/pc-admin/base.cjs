@@ -97,7 +97,7 @@ const videos = Array.from({
   category: 'variety',
   videoType: i % 3 ? 'video' : 'shorts'
 }));
-const bots = ['youtube', 'x', 'festival', 'meilisearch'].map((type, i) => ({
+const bots = ['youtube', 'x', 'festival', 'meilisearch', 'schedule'].map((type, i) => ({
   id: type + '-' + (i + 1),
   db_id: i + 1,
   check_interval: 5,
@@ -241,6 +241,9 @@ async function fixture(browser, viewport = {
       displayName: '테스트 계정',
       cronInterval: 5,
       textFilters: []
+    };else if (p.includes('/schedule-bots/')) body = {
+      id: 5, title: '계약결혼', category: 'variety', broadcaster: 'MBC every1', description: '',
+      interval_weeks: 1, next_date: '2026-12-07', next_episode: 10, start_time: '22:30', end_date: null,
     };else if (p.includes('/festival-bots/')) body = {
       id: 3,
       name: '테스트 수집',

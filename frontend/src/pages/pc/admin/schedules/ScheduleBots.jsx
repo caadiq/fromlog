@@ -1,3 +1,4 @@
+import ScheduleBotDialog from '@/components/pc/admin/bot/ScheduleBotDialog';
 import AdminQueryState from '@/components/pc/admin/common/AdminQueryState';
 /**
  * 관리자 봇 관리 — 에디토리얼 리뉴얼 (design-drafts/ADM_bots 시안)
@@ -27,7 +28,8 @@ import { formatIntervalMinutes } from '@/utils';
 const SECTIONS = {
   youtube: { title: 'YOUTUBE', canAdd: true },
   x: { title: 'X', canAdd: true },
-  festival: { title: 'SCHEDULE', canAdd: true },
+  schedule: { title: 'SCHEDULE', canAdd: true },
+  festival: { title: 'COLLECTION' },
   meilisearch: { title: 'MEILISEARCH' },
 };
 
@@ -161,6 +163,8 @@ function ScheduleBots() {
         await botsApi.deleteXBot(deletingBot.db_id);
       } else if (deletingBot.type === 'festival') {
         await botsApi.deleteFestivalBot(deletingBot.db_id);
+      } else if (deletingBot.type === 'schedule') {
+        await botsApi.deleteScheduleBot(deletingBot.db_id);
       }
       queryClient.invalidateQueries({ queryKey: ['admin', 'bots'] });
       setToast({ type: 'success', message: `${deletingBot.name} 봇이 삭제되었습니다.` });
@@ -209,7 +213,7 @@ function ScheduleBots() {
 
   // 봇을 타입별로 그룹화
   const botsByType = useMemo(() => {
-    const grouped = { meilisearch: [], youtube: [], x: [], festival: [] };
+    const grouped = { meilisearch: [], youtube: [], x: [], festival: [], schedule: [] };
     bots.forEach((bot) => {
       if (grouped[bot.type]) {
         grouped[bot.type].push(bot);
@@ -273,6 +277,13 @@ function ScheduleBots() {
         onSuccess={() => {
           setToast({ type: 'success', message: editingBotId ? '봇이 수정되었습니다.' : '봇이 추가되었습니다.' });
         }}
+      />
+
+      <ScheduleBotDialog
+        isOpen={editingBotType === 'schedule'}
+        botId={editingBotType === 'schedule' ? editingBotId : null}
+        onClose={() => { setEditingBotType(null); setEditingBotId(null); }}
+        onSuccess={() => setToast({ type: 'success', message: '반복 일정 설정을 저장했습니다.' })}
       />
 
       <ConfirmDialog isOpen={Boolean(deletingBot)} loading={busy} title="봇 삭제"
@@ -367,7 +378,7 @@ function ScheduleBots() {
                             }}
                             className="border border-ink px-4 py-2.5 text-[13px] font-extrabold tracking-k15 text-ink transition-colors hover:bg-ink hover:text-white"
                           >
-                            + 봇 추가
+                            {type === 'schedule' ? '+ 반복 일정 추가' : '+ 봇 추가'}
                           </button>
                         )}
                         <button

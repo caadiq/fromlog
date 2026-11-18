@@ -398,10 +398,11 @@ Meilisearch 전체 동기화 (인증 필요)
 ```
 
 **필드 설명:**
-- `type`: `youtube` | `x` | `festival` | `meilisearch`
+- `type`: `youtube` | `x` | `festival` | `schedule` | `meilisearch`
 - `last_check_at`: 마지막 동기화 시간 (KST, +09:00)
 - `last_sync_duration`: 마지막 동기화 소요 시간 (ms)
 - `version`: Meilisearch 버전 (meilisearch 타입만)
+- `interval_weeks`, `next_date`: 반복 주기(주)와 다음 등록 대상 날짜 (`schedule` 타입만, 종료 시 날짜는 `null`)
 
 ### POST /admin/bots/:id/start
 봇 시작
@@ -672,29 +673,43 @@ DC 갤러리 "앞으로 일정" 최신 글을 긁어 Gemini로 구조화·카테
 }
 ```
 
-### POST /admin/festival-bots
-축제 봇 추가
-
-**Request Body:**
-```json
-{
-  "name": "축제 봇",
-  "search_url": "https://memogipost.tistory.com/search/프로미스나인",
-  "cron_interval": 360
-}
-```
-
-| 필드 | 타입 | 기본값 | 설명 |
-|------|------|--------|------|
-| `name` | string | (필수) | 봇 이름 |
-| `search_url` | string | (필수) | 크롤링할 검색 페이지 URL |
-| `cron_interval` | integer | 360 | 동기화 간격 (분). 60 이상은 시간 단위 cron으로 변환 |
+관리자 봇 목록에서는 `COLLECTION`(수집)으로 표시한다. 신규 수집 봇은 대상에 맞는 크롤러를 코드로 구현하고 운영 환경에서 구성한다.
 
 ### PUT /admin/festival-bots/:id
-축제 봇 수정 (부분 업데이트 가능)
+수집 봇 수정 (부분 업데이트 가능)
 
 ### DELETE /admin/festival-bots/:id
-축제 봇 삭제
+수집 봇 삭제
+
+---
+
+## 관리자 - 반복 일정 봇 (인증 필요)
+
+PC `SCHEDULE`과 모바일 일정 분류에서 매주 또는 격주 반복 규칙을 관리한다. 매시간 확인하며 한국 시간 기준 7일 이내 회차를 일정에 바로 등록한다. 이미 등록된 회차는 건너뛰고, 제목과 날짜가 일치하며 시간이 호환되는 대기 항목은 생성된 일정에 연결한다. 날짜나 시간이 충돌하는 큐 항목은 검토 상태로 남긴다.
+
+| 메서드 | 경로 | 동작 |
+|--------|------|------|
+| POST | `/admin/schedule-bots` | 반복 일정 봇 추가 |
+| GET | `/admin/schedule-bots/:id` | 반복 규칙 조회 |
+| PUT | `/admin/schedule-bots/:id` | 반복 규칙 수정 |
+| DELETE | `/admin/schedule-bots/:id` | 반복 규칙 삭제 |
+
+`POST`와 `PUT`의 본문 필드는 다음과 같다.
+
+| 필드 | 설명 |
+|------|------|
+| `title` | 회차 접미사를 뺀 일정 제목. 필수 |
+| `category` | `variety`(예능) 또는 `etc`(기타). 필수 |
+| `broadcaster` | 예능 일정의 방송사 또는 플랫폼. 예능일 때 필수 |
+| `description` | 등록할 일정 내용 |
+| `interval_weeks` | `1`(매주) 또는 `2`(격주). 필수 |
+| `next_date` | 첫 날짜 또는 다음 등록 대상 날짜(`YYYY-MM-DD`). 필수 |
+| `start_time` | 시작 시간(`HH:mm`). 시간 미정은 `null` |
+| `end_date` | 마지막 허용 날짜(`YYYY-MM-DD`). 제한 없으면 `null` |
+| `next_episode` | 설정하면 제목 뒤에 회차를 붙이고 매번 증가. 회차 없이 등록하려면 `null` |
+| `expected_next_date` | 수정 화면을 열었을 때 조회한 `next_date`. 자동 등록으로 다음 날짜가 바뀐 경우 수정 요청은 409 |
+
+공통 봇 API에서 `id`는 `schedule-{id}` 형식이다. 공통 시작·정지·수동 동기화 API를 사용한다. 삭제는 반복 규칙에만 적용된다.
 
 ---
 

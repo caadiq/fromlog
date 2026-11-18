@@ -1,5 +1,5 @@
 import { errorResponse } from '../../schemas/index.js';
-import { badRequest, notFound } from '../../utils/error.js';
+import { notFound } from '../../utils/error.js';
 import { logActivity } from '../../utils/log.js';
 
 /**
@@ -80,60 +80,6 @@ export default async function festivalBotsRoutes(fastify) {
       return notFound(reply, '일정 수집 봇을 찾을 수 없습니다.');
     }
     return formatBotResponse(rows[0]);
-  });
-
-  /**
-   * POST /api/admin/festival-bots
-   * 일정 수집 봇 추가
-   */
-  fastify.post('/', {
-    schema: {
-      tags: ['admin/festival-bots'],
-      summary: '일정 수집 봇 추가',
-      security: [{ bearerAuth: [] }],
-      body: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          search_url: { type: 'string' },
-          cron_interval: { type: 'integer', default: 360 },
-        },
-        required: ['name', 'search_url'],
-      },
-      response: { 201: festivalBotResponse, 400: errorResponse },
-    },
-    preHandler: [fastify.authenticate],
-  }, async (request, reply) => {
-    const { name, search_url, cron_interval = 360 } = request.body;
-
-    if (!name?.trim() || !search_url?.trim()) {
-      return badRequest(reply, '이름과 크롤링 URL은 필수입니다.');
-    }
-
-    const [result] = await db.query(
-      `INSERT INTO bot_festival (name, search_url, cron_interval, enabled)
-       VALUES (?, ?, ?, 1)`,
-      [name.trim(), search_url.trim(), cron_interval]
-    );
-
-    scheduler.invalidateCache();
-    const botId = `festival-${result.insertId}`;
-
-    // 봇 시작 (스케줄러 등록)
-    try {
-      await scheduler.startBot(botId);
-    } catch (err) {
-      fastify.log.error(`[${botId}] 봇 시작 실패: ${err.message}`);
-    }
-
-    const [newBot] = await db.query('SELECT * FROM bot_festival WHERE id = ?', [result.insertId]);
-    logActivity(db, {
-      actor: 'admin', action: 'create', category: 'bot',
-      targetType: 'festival_bot', targetId: result.insertId,
-      summary: `일정 수집 봇 생성: ${name.trim()}`,
-    });
-    reply.code(201);
-    return formatBotResponse(newBot[0]);
   });
 
   /**

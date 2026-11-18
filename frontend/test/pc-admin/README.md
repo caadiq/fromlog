@@ -24,7 +24,7 @@ done
 - `popovers.cjs`: 작은 화면의 선택기, 링크 토스트, 사전, 응원법, 분기 경계·CSS 확대.
 - `navigation.cjs`: 일정 편집 복귀/새로고침의 필터 유지와 브라우저 뒤로가기.
 - `schedule-forms.cjs`: 복합 일정 포함 수정 저장 및 생성 카테고리 8종 렌더링.
-- `bot-forms.cjs`: YouTube/X/SCHEDULE 추가·수정 저장.
+- `bot-forms.cjs`: YouTube·X·반복 일정 추가와 수정, 수집 봇 수정과 추가 버튼 제거 확인.
 - `sweep-after.cjs`: 23개 화면을 3개 크기에서 검사하고 넘침/JS 예외를 JSON으로 기록.
 
 실제 API·저장소·로그인 공급자·외부 미디어의 통합 검증을 대체하지 않습니다. 상세 결과와 한계는 [검증 기록](../../../docs/validation/05-pc-admin.md)에 있습니다.

@@ -1,3 +1,4 @@
+import ScheduleBotDialog from '@/components/pc/admin/bot/ScheduleBotDialog';
 import AnimatedDialog from './AnimatedDialog';
 import BotAddMenu from './BotAddMenu';
 import YouTubeBotDialog from '@/components/pc/admin/bot/YouTubeBotDialog';
@@ -11,17 +12,21 @@ import { Search, SlidersHorizontal, Play, Square, RefreshCw, Pencil, Trash2, X }
 import { useDocumentTitle, useDialogBackClose, useToast } from '@/hooks/common';
 import { Toast } from '@/components/common';
 import ConfirmDialog from '@/components/pc/admin/common/ConfirmDialog';
-import { getBots, getQuotaWarning, startBot, stopBot, syncAllVideos, deleteYouTubeBot, deleteXBot, deleteFestivalBot } from '@/api/admin/bots';
+import { getBots, getQuotaWarning, startBot, stopBot, syncAllVideos, deleteYouTubeBot, deleteXBot, deleteFestivalBot, deleteScheduleBot } from '@/api/admin/bots';
 import { formatIntervalMinutes } from '@/utils';
 import { WEEKDAYS } from '@/constants';
 import MobileAdminLayout from './Layout';
 import useReviewViewport from './useReviewViewport';
 
-const types = [['youtube', 'YouTube'], ['x', 'X'], ['festival', '일정 수집'], ['meilisearch', '검색 동기화']];
+const types = [['youtube', 'YouTube'], ['x', 'X'], ['schedule', '반복 일정'], ['festival', '수집'], ['meilisearch', '검색 동기화']];
 const statuses = [['running', '실행중'], ['recovering', '복구 대기'], ['stopped', '정지됨'], ['error', '오류']];
 const statusStyle = { recovering: 'bg-[#FBF6E4] text-[#8A6D1B]', running: 'bg-green-soft text-green-deep', stopped: 'bg-[#F3F4F3] text-esub', error: 'bg-[#F9E9E7] text-[#A93226]' };
 const button = 'min-h-11 border border-hairline px-3 text-sm font-bold';
 function interval(bot) {
+  if (bot.type === 'schedule') {
+    const cycle = bot.interval_weeks === 2 ? '격주' : '매주';
+    return bot.next_date ? `${cycle} · 다음 일정 ${bot.next_date}` : '반복 종료';
+  }
   const w = bot.weekly_schedule_config;
   if (w && w.dayOfWeek !== undefined && w.startTime) return `매주 ${WEEKDAYS[w.dayOfWeek] || '?'}요일 ${w.startTime} · ${w.intervalSeconds || 30}초 간격`;
   return bot.check_interval == null ? '—' : formatIntervalMinutes(bot.check_interval);
@@ -56,7 +61,7 @@ function BotsContent() {
     lock.current = true; setBusy({ id: bot.id, action }); hideToast(); setDeleteError('');
     try {
       if (action === '삭제') {
-        const remove = { youtube: deleteYouTubeBot, x: deleteXBot, festival: deleteFestivalBot }[bot.type];
+        const remove = { youtube: deleteYouTubeBot, x: deleteXBot, festival: deleteFestivalBot, schedule: deleteScheduleBot }[bot.type];
         if (!remove || !bot.db_id) throw new Error('삭제할 봇 정보를 확인해주세요.');
         await remove(bot.db_id);
         setDeleting(null);
@@ -94,13 +99,13 @@ function BotsContent() {
     <div className="mb-4 flex gap-2"><div className="flex min-w-0 flex-1 items-center gap-2 border border-hairline bg-white px-3"><Search size={18} className="shrink-0 text-mute" /><input type="search" aria-label="봇 이름 검색" placeholder="봇 이름 검색" value={search} onChange={event => setSearch(event.target.value)} className="min-w-0 flex-1 bg-transparent py-3 text-base outline-none [&::-webkit-search-cancel-button]:hidden" />{search && <button aria-label="검색어 지우기" onClick={() => setSearch('')} className="h-11"><X size={17} /></button>}</div><button aria-label={active ? '상세 필터 · 적용됨' : '상세 필터'} onClick={() => setDraft(filters)} className={`${button} relative flex w-12 shrink-0 items-center justify-center bg-white`}><SlidersHorizontal size={19} />{active && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary" />}</button></div>
     {quota.data?.active && <p role="alert" className="mb-4 border border-[#E5B8B3] bg-[#F9E9E7] p-3 text-sm text-[#A93226]">{quota.data.message || 'YouTube API 할당량 경고가 있습니다.'}</p>}
     {query.isPending ? <p role="status" className="py-16 text-center text-sm text-mute">봇 목록을 불러오는 중...</p> : query.isError ? <div role="alert" className="py-10 text-sm text-[#A93226]">봇 목록을 불러오지 못했습니다.<button className={`${button} mt-3 block`} onClick={() => query.refetch()}>다시 시도</button></div> : !filtered.length ? <p role="status" className="py-16 text-center text-sm text-mute">{bots.length ? '선택한 조건에 맞는 봇이 없습니다.' : '등록된 봇이 없습니다.'}</p> : <ul aria-label="봇 목록" className="space-y-3 pb-24">{filtered.map(bot => {
-      const manageable = ['youtube', 'x', 'festival'].includes(bot.type);
-      return <li key={bot.id} className="rounded-[3px] border border-hairline bg-white p-4"><div className="flex items-center justify-between gap-2"><span className="rounded bg-[#F3F4F3] px-2 py-1 text-xs font-bold text-esub">{types.find(([key]) => key === bot.type)?.[1] || bot.type}</span><span className={`rounded px-2 py-1 text-xs font-bold ${statusStyle[bot.status] || statusStyle.stopped}`}>● {statuses.find(([key]) => key === bot.status)?.[1] || '알 수 없음'}</span></div><h2 className="mt-3 break-words text-lg font-extrabold">{bot.name}</h2><p className="mt-2 text-xs leading-relaxed text-mute">{bot.weekly_schedule_config ? '실행 일정' : '수집 간격'} · {interval(bot)}</p><dl className="mt-3 grid grid-cols-2 divide-x divide-hairline rounded bg-[#F6F7F6] py-3"><div className="px-3"><dt className="text-xs text-mute">총 추가</dt><dd className="mt-1 text-lg font-bold">{(bot.schedules_added || 0).toLocaleString()}건</dd></div><div className="px-3"><dt className="text-xs text-mute">최근</dt><dd className="mt-1 text-lg font-bold">+{(bot.last_added_count || 0).toLocaleString()}건</dd></div></dl><p className="mt-3 text-xs text-mute">마지막 확인 · {lastCheck(bot.last_check_at)}</p>{bot.status === 'recovering' && <p className="mt-2 text-xs leading-relaxed text-[#8A6D1B]">연결 복구 후 자동 재개 · 다음 재시도 {lastCheck(bot.next_retry_at)}</p>}{bot.status === 'error' && <Link to="/admin/logs?actor=bot&action=error" className="mt-2 inline-flex min-h-11 items-center text-xs font-bold text-[#A93226]">활동 로그에서 오류 확인 ›</Link>}
+      const manageable = ['youtube', 'x', 'festival', 'schedule'].includes(bot.type);
+      return <li key={bot.id} className="rounded-[3px] border border-hairline bg-white p-4"><div className="flex items-center justify-between gap-2"><span className="rounded bg-[#F3F4F3] px-2 py-1 text-xs font-bold text-esub">{types.find(([key]) => key === bot.type)?.[1] || bot.type}</span><span className={`rounded px-2 py-1 text-xs font-bold ${statusStyle[bot.status] || statusStyle.stopped}`}>● {statuses.find(([key]) => key === bot.status)?.[1] || '알 수 없음'}</span></div><h2 className="mt-3 break-words text-lg font-extrabold">{bot.name}</h2><p className="mt-2 text-xs leading-relaxed text-mute">{bot.type === 'schedule' ? '반복 주기' : bot.weekly_schedule_config ? '실행 일정' : '수집 간격'} · {interval(bot)}</p><dl className="mt-3 grid grid-cols-2 divide-x divide-hairline rounded bg-[#F6F7F6] py-3"><div className="px-3"><dt className="text-xs text-mute">총 추가</dt><dd className="mt-1 text-lg font-bold">{(bot.schedules_added || 0).toLocaleString()}건</dd></div><div className="px-3"><dt className="text-xs text-mute">최근</dt><dd className="mt-1 text-lg font-bold">+{(bot.last_added_count || 0).toLocaleString()}건</dd></div></dl><p className="mt-3 text-xs text-mute">마지막 확인 · {lastCheck(bot.last_check_at)}</p>{bot.status === 'recovering' && <p className="mt-2 text-xs leading-relaxed text-[#8A6D1B]">연결 복구 후 자동 재개 · 다음 재시도 {lastCheck(bot.next_retry_at)}</p>}{bot.status === 'error' && <Link to="/admin/logs?actor=bot&action=error" className="mt-2 inline-flex min-h-11 items-center text-xs font-bold text-[#A93226]">활동 로그에서 오류 확인 ›</Link>}
         <div aria-label="봇 관리 작업" className={`mt-3 grid gap-2 border-t border-hairline pt-3 ${manageable ? 'grid-cols-4' : 'grid-cols-2'}`}>{[[['running', 'recovering'].includes(bot.status) ? Square : Play, ['running', 'recovering'].includes(bot.status) ? '정지' : '시작'], [RefreshCw, '동기화'], ...(manageable ? [[Pencil, '수정'], [Trash2, '삭제']] : [])].map(([Icon, label]) => <button key={label} disabled={Boolean(busy)} aria-label={`${bot.name} ${label}`} title={label} onClick={() => { if (label === '수정') { hideToast(); setEditing(bot); } else if (label === '삭제') { setDeleteError(''); setDeleting(bot); } else run(bot, label); }} className={`flex min-h-11 items-center justify-center border border-hairline bg-white disabled:opacity-40 ${label === '삭제' ? 'text-[#C97070]' : 'text-esub'}`}><Icon size={18} className={label === '동기화' && busy?.id === bot.id && busy.action === label ? 'animate-spin' : ''} /></button>)}</div>
       </li>;
     })}</ul>}
     <BotAddMenu disabled={Boolean(busy)} hidden={Boolean(editing || deleting || draft)} onSelect={type => { hideToast(); setEditing({ type, db_id: null }); }} />
-    {[['youtube', YouTubeBotDialog], ['x', XBotDialog], ['festival', FestivalBotDialog]].map(([type, Editor]) => <Editor key={type} mobile isOpen={editing?.type === type} botId={editing?.type === type ? editing.db_id : null} onClose={() => setEditing(null)} onSuccess={() => { showSuccess(editing?.db_id ? '봇을 수정했습니다.' : '봇을 추가했습니다.'); client.invalidateQueries({ queryKey: ['admin', 'logs'] }); client.invalidateQueries({ queryKey: ['admin', 'mobile'] }); }} />)}
+    {[['youtube', YouTubeBotDialog], ['x', XBotDialog], ['festival', FestivalBotDialog], ['schedule', ScheduleBotDialog]].map(([type, Editor]) => <Editor key={type} mobile isOpen={editing?.type === type} botId={editing?.type === type ? editing.db_id : null} onClose={() => setEditing(null)} onSuccess={() => { showSuccess(editing?.db_id ? '봇을 수정했습니다.' : '봇을 추가했습니다.'); client.invalidateQueries({ queryKey: ['admin', 'logs'] }); client.invalidateQueries({ queryKey: ['admin', 'mobile'] }); }} />)}
     <ConfirmDialog isOpen={Boolean(deleting)} onClose={() => { if (!lock.current) setDeleting(null); }} onConfirm={() => run(deleting, '삭제')} loading={Boolean(busy)} title="봇 삭제" confirmText="삭제하기" message={<><p className="break-words">“{deleting?.name}” 봇을 삭제할까요?</p>{deleteError && <p role="alert" className="mt-2 text-[#A93226]">{deleteError}</p>}</>} />
     <Filters value={draft} onClose={() => setDraft(null)} onApply={value => { setFilters(value); setDraft(null); }} />
   </>;

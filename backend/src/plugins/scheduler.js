@@ -1,3 +1,4 @@
+import { getRecurringBots, syncRecurringSchedule } from '../services/recurringSchedules.js';
 import { nextXBotAlert } from '../utils/xBotAlertPolicy.js';
 import { buildErrorDetails } from '../utils/requestDiagnostics.js';
 import fp from 'fastify-plugin';
@@ -17,7 +18,7 @@ const MAX_CONSECUTIVE_ERRORS = 10;
 // Identify the affected collector, including when a notification is truncated.
 export function botAlertLabel(botId, bot) {
   const type = bot?.type || botId.split('-')[0];
-  const service = { x: 'X 봇', youtube: 'YouTube 봇', festival: '일정 수집 봇', meilisearch: '검색 동기화 봇' }[type] || '봇';
+  const service = { x: 'X 봇', youtube: 'YouTube 봇', festival: '일정 수집 봇', schedule: '반복 일정 봇', meilisearch: '검색 동기화 봇' }[type] || '봇';
   const name = type === 'x' && bot?.username
     ? `@${bot.username.replace(/^@/, '')}`
     : bot?.channelName || bot?.displayName || bot?.name || bot?.username || botId;
@@ -227,7 +228,8 @@ async function schedulerPlugin(fastify, opts) {
     const youtubeBots = await getYouTubeBotsFromDB();
     const xBots = await getXBotsFromDB();
     const festivalBots = await getFestivalBotsFromDB();
-    cachedBots = [...staticBots, ...youtubeBots, ...xBots, ...festivalBots];
+    const recurringBots = await getRecurringBots(fastify.db);
+    cachedBots = [...staticBots, ...youtubeBots, ...xBots, ...festivalBots, ...recurringBots];
     return cachedBots;
   }
 
@@ -293,6 +295,8 @@ async function schedulerPlugin(fastify, opts) {
       return fastify.xBot.syncNewTweets;
     } else if (bot.type === 'festival') {
       return fastify.festivalBot.syncNewFestivals;
+    } else if (bot.type === 'schedule') {
+      return () => syncRecurringSchedule(fastify, bot);
     } else if (bot.type === 'meilisearch') {
       return async () => {
         const count = await syncAllSchedules(fastify.meilisearch, fastify.db);
@@ -329,9 +333,9 @@ async function schedulerPlugin(fastify, opts) {
    * DB의 enabled 필드 업데이트 (정적 봇은 무시)
    */
   async function setEnabled(botId, enabled) {
-    const match = botId.match(/^(youtube|x|festival)-(\d+)$/);
+    const match = botId.match(/^(youtube|x|festival|schedule)-(\d+)$/);
     if (!match) return; // 정적 봇 (meilisearch 등)
-    const tableMap = { x: 'bot_x', youtube: 'bot_youtube', festival: 'bot_festival' };
+    const tableMap = { x: 'bot_x', youtube: 'bot_youtube', festival: 'bot_festival', schedule: 'bot_schedule' };
     const table = tableMap[match[1]];
     const dbId = match[2];
     await fastify.db.query(`UPDATE ${table} SET enabled = ? WHERE id = ?`, [enabled ? 1 : 0, dbId]);

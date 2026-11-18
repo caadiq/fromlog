@@ -131,18 +131,6 @@ export async function getFestivalBot(id) {
 }
 
 /**
- * 축제 봇 추가
- * @param {object} data - 봇 데이터
- * @returns {Promise<object>}
- */
-export async function createFestivalBot(data) {
-  return fetchAuthApi('/admin/festival-bots', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-}
-
-/**
  * 축제 봇 수정
  * @param {number} id - 축제 봇 DB ID
  * @param {object} data - 업데이트할 데이터
@@ -224,3 +212,9 @@ export async function updateBotScheduled(id, data) {
 export async function deleteBotScheduled(id) {
   return fetchAuthApi(`/admin/youtube-bots/${id}/scheduled`, { method: 'DELETE' });
 }
+
+export const getScheduleBot = id => fetchAuthApi(`/admin/schedule-bots/${id}`);
+export const saveScheduleBot = (id, data) => fetchAuthApi(`/admin/schedule-bots${id ? `/${id}` : ''}`, {
+  method: id ? 'PUT' : 'POST', body: JSON.stringify(data),
+});
+export const deleteScheduleBot = id => fetchAuthApi(`/admin/schedule-bots/${id}`, { method: 'DELETE' });
