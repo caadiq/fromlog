@@ -5,9 +5,8 @@
  * 사용법: node scripts/refetch-retweets.js [scheduleId1,scheduleId2,...]
  */
 import mysql from 'mysql2/promise';
-import { fetchAllTweets, fetchSingleTweet, extractTitle } from '../src/services/x/scraper.js';
+import { fetchAllTweets, extractTitle } from '../src/services/x/scraper.js';
 
-const NITTER_URL = process.env.NITTER_URL || 'http://nitter:8080';
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'mariadb',
@@ -33,7 +32,7 @@ async function findOriginalTweet(username, content, date) {
   // 캐시 확인
   if (!timelineCache.has(username)) {
     console.log(`  @${username} 타임라인 수집 중...`);
-    const tweets = await fetchAllTweets(NITTER_URL, username, log, { includeRetweets: false });
+    const tweets = await fetchAllTweets(username, log, { includeRetweets: false });
     timelineCache.set(username, tweets);
     console.log(`  -> ${tweets.length}개 트윗 수집 완료`);
   }

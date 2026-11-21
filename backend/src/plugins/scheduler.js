@@ -91,7 +91,7 @@ export function describeBotError(bot, err) {
   ) {
     return {
       reason: '네트워크 연결 실패',
-      action: '연동 서비스(Nitter 등) 컨테이너가 떠 있는지 확인해주세요.',
+      action: isX ? 'FxTwitter 연결 상태를 확인해주세요.' : '연동 서비스 연결 상태를 확인해주세요.',
     };
   }
   // 일반 타임아웃
@@ -175,7 +175,6 @@ async function schedulerPlugin(fastify, opts) {
       username: row.username,
       displayName: row.display_name,
       avatarUrl: row.avatar_url,
-      nitterUrl: process.env.NITTER_URL || 'http://nitter:8080',
       cron: intervalToCron(row.cron_interval),
       enabled: row.enabled === 1,
       textFilters: safeParse(row.text_filters, []),

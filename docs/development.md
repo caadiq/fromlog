@@ -753,19 +753,11 @@ S3: `event/{scheduleId}/poster/{original|medium_800|thumb_400}/{파일명}`
 
 ---
 
-## X 봇 / Nitter
+## X 봇 / FxTwitter
 
-X 봇은 `/docker/nitter/`의 Nitter 인스턴스(zedeus/nitter)를 스크래핑하여 트윗을 수집합니다. 백엔드는 `NITTER_URL`(기본값 `http://nitter:8080`)로 접속합니다.
+X 봇은 인증 없이 FxTwitter 공개 JSON API v2를 조회합니다. 최근 글은 계정별 설정 주기에 맞춰 `/2/profile/{handle}/statuses`에서 조회하며, 초기 전체 동기화는 응답의 다음 페이지 커서를 따라갑니다. 프로필 조회는 `/2/profile/{handle}`, 수동 등록과 과거 재게시 복구는 `/2/status/{id}`를 사용합니다.
 
-### 세션 관리 (`sessions.jsonl`)
-X는 비로그인 API 접근을 막고 있어, Nitter는 `/docker/nitter/sessions.jsonl`에 저장된 실제 X 계정 쿠키(`auth_token`, `ct0`)로 요청을 보냅니다.
-
-- 세션이 만료/차단되면 Nitter 측에서 `no sessions available for API` 로그가 찍히고 SIGSEGV로 크래시 → 백엔드에서 `[x-N] 동기화 오류: 요청 타임아웃` 반복 (단, 연속 10회 실패 시 자동 정지 — `logs.md` 참조)
-- `renew_sessions.py`가 매시 세션을 점검하지만, 판별 기준(`check_nitter()`)이 약하면 만료 상태에서도 "정상"으로 오판할 수 있음 → 기준은 트윗 본문(`tweet-content` 블록) 렌더 여부로 유지할 것
-- 수동 갱신: `python3 /docker/nitter/create_session_curl.py <username> <password>` 로 새 쿠키 발급 후 `sessions.jsonl` 두 줄을 덮어쓰고 `docker compose restart nitter` 실행
-
-### 포크 관련 메모
-`unixfox/nitter` 같은 구버전 기반 포크는 sessions.jsonl을 아예 인식하지 못해 트윗 수집이 불가능합니다. 교체 시에는 바이너리에 sessions 처리 심볼이 있는지 확인할 것(예: `strings nitter | grep sessions.jsonl`).
+일정은 원문 ID를 기준으로 중복을 검사합니다. 재게시 포함 옵션과 본문 키워드 필터를 적용하고 게시글 시각을 한국 시간으로 저장합니다. 재게시를 포함할 때는 FxTwitter에서 제공하는 원글 작성 시각을 사용합니다. 고정 여부 표시가 제공되지 않는 글은 일반 글과 같은 기준으로 처리합니다. 장애 진단에는 서비스명 `fxtwitter`와 요청 경로가 기록됩니다.
 
 ---
 

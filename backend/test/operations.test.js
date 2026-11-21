@@ -56,8 +56,8 @@ test('hung alert sender leaves retryable durable record',{skip:process.env.OPS_A
 
 test('X slow response body is covered by timeout',async t=>{
  const original=AbortSignal.timeout;t.mock.method(AbortSignal,'timeout',()=>original(20));
- t.mock.method(globalThis,'fetch',async(url,{signal})=>({ok:true,text:()=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))}));
- const keepAlive=setTimeout(()=>{},100);try{await assert.rejects(fetchTweets('http://127.0.0.1','test'),/timeout/i);}finally{clearTimeout(keepAlive);}
+ t.mock.method(globalThis,'fetch',async(url,{signal})=>({ok:true,json:()=>new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))}));
+ const keepAlive=setTimeout(()=>{},100);try{await assert.rejects(fetchTweets('test'),/timeout/i);}finally{clearTimeout(keepAlive);}
 });
 
 test('Meilisearch timeout covers stalled bodies with a fresh signal per request',async t=>{

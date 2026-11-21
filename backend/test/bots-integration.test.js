@@ -28,13 +28,16 @@ test('isolated MariaDB bot ingestion contracts', { skip: process.env.BOT_AUDIT_D
   await db.query("INSERT INTO schedule_categories (id, name, color) VALUES (2, '유튜브', '#ff0000'), (3, 'X', '#000000')");
   await db.query("INSERT INTO bot_youtube (channel_id, channel_name, enabled) VALUES ('channel', '테스트채널', 1)");
   const publishedAt = '2026-09-24T10:00:00Z';
-  let video, html, detailFails;
+  let video, status, detailFails;
   // OG enrichment now uses a pinned native transport; never perform real I/O here.
   t.mock.method(https, 'request', () => { throw Error('OG enrichment unavailable in this fixture'); });
-  const post = (id = '100', text = '프로미스나인 소식', card = '') => `<div class="timeline-item " data-username="account"><a href="/account/status/${id}"></a><span class="tweet-date"><a title="Sep 24, 2026 · 10:00 AM UTC"></a></span><div class="tweet-content">${text}</div>${card}</div>`;
+  const post = (id, text, card = null) => ({
+    id, text, author: { screen_name: 'account', name: 'account' },
+    created_timestamp: Date.parse(publishedAt) / 1000, card,
+  });
   t.mock.method(globalThis, 'fetch', async (input, opts = {}) => {
     const url = new URL(input);
-    if (url.host === 'nitter.test') return { ok: true, text: async () => html };
+    if (url.host === 'api.fxtwitter.com') return Response.json({ code: 200, results: [status] });
     if (url.host === 'www.youtube.com' && url.pathname.startsWith('/shorts/') && opts.method === 'HEAD') return { status: video.short ? 200 : 302 };
     if (url.host === 'www.googleapis.com') {
       if (url.pathname.endsWith('/activities')) return { json: async () => ({ items: [{ snippet: { ...video, type: 'upload' }, contentDetails: { upload: { videoId: video.videoId } } }] }) };
@@ -48,12 +51,12 @@ test('isolated MariaDB bot ingestion contracts', { skip: process.env.BOT_AUDIT_D
   });
   const ytBot = { id: 'youtube-1', channelId: 'channel', channelName: '테스트채널', filterMode: 'split', titleFilters: ['테스트 프로그램'], excludeShorts: true, minDurationSeconds: 300,
     autoScheduleNext: { dayOfWeek: 4, time: '19:00:00', weeksAhead: 1, deadlineDayOfWeek: 5, titleTemplate: '테스트 프로그램 EP.{episode}', episodeMatch: '테스트 프로그램' } };
-  const xBot = { id: 'x-1', username: 'account', nitterUrl: 'https://nitter.test', extractYoutube: true, includeRetweets: true };
+  const xBot = { id: 'x-1', username: 'account', extractYoutube: true, includeRetweets: true };
   const reset = async () => {
     for (const table of ['youtube_bot_processed', 'youtube_skipped_videos', 'videos', 'schedules', 'logs']) await db.query(`DELETE FROM ${table}`);
     errors.length = 0; indexed.clear(); detailFails = 0;
     video = { videoId: 'abcdefghijk', channelId: 'channel', channelTitle: '테스트채널', title: '테스트 프로그램 EP.01', description: '프로미스나인', publishedAt, durationISO: 'PT20M' };
-    html = post('100', '프로미스나인 https://youtu.be/abcdefghijk');
+    status = post('100', '프로미스나인 https://youtu.be/abcdefghijk');
   };
   const pending = async (title = '테스트 프로그램 EP.1', channel = 'channel', date = '2026-09-24') => {
     const [r] = await db.query('INSERT INTO schedules (category_id, title, date, time, is_temp) VALUES (2, ?, ?, ?, 1)', [title, date, '19:00:00']);
@@ -91,7 +94,7 @@ test('isolated MariaDB bot ingestion contracts', { skip: process.env.BOT_AUDIT_D
   });
   await t.test('card-only YouTube link retries after X schedule already exists', async () => {
     await reset(); detailFails = 1;
-    html = post('101', '프로미스나인 영상', '<a class="card-container" href="https://www.youtube.com/watch?feature=share&amp;v=abcdefghijk"><h2 class="card-title">영상</h2></a>');
+    status = post('101', '프로미스나인 영상', { url: 'https://www.youtube.com/watch?feature=share&v=abcdefghijk', title: '영상' });
     await fastify.xBot.syncNewTweets(xBot);
     assert.equal((await rows()).length, 0);
     await fastify.xBot.syncNewTweets(xBot);
@@ -150,9 +153,10 @@ test('isolated MariaDB bot ingestion contracts', { skip: process.env.BOT_AUDIT_D
   });
   await t.test('retweet with matching prefix and different ending does not overwrite another post', async () => {
     await reset(); const prefix = '프로미스나인 행사 공지 '.repeat(12);
-    html = post('110', prefix + '첫 번째 일정');
+    status = post('110', prefix + '첫 번째 일정');
     await fastify.xBot.syncNewTweets({ ...xBot, extractYoutube: false });
-    html = post('111', prefix + '다른 두 번째 일정').replace('<a href=', '<div class="retweet-header"></div><a href=');
+    status = post('111', prefix + '다른 두 번째 일정');
+    status.reposted_by = status.author;
     await fastify.xBot.syncNewTweets({ ...xBot, extractYoutube: false });
     assert.equal((await db.query('SELECT * FROM schedule_x'))[0].length, 2);
   });

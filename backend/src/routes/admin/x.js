@@ -1,4 +1,4 @@
-import { fetchSingleTweet, extractTitle, resolveWrappedRetweet } from '../../services/x/scraper.js';
+import { fetchSingleTweet, extractTitle } from '../../services/x/scraper.js';
 import { syncScheduleById } from '../../services/meilisearch/index.js';
 import { formatDate, formatTime } from '../../utils/date.js';
 import config, { CATEGORY_IDS } from '../../config/index.js';
@@ -8,10 +8,11 @@ import {
   xScheduleCreate,
 } from '../../schemas/index.js';
 import { badRequest, conflict, serverError } from '../../utils/error.js';
+import { withIngestionLock } from '../../utils/youtubeLock.js';
+import { withTransaction } from '../../utils/transaction.js';
 import { logActivity } from '../../utils/log.js';
 
 const X_CATEGORY_ID = CATEGORY_IDS.X;
-const NITTER_URL = config.nitter?.url || process.env.NITTER_URL || 'http://nitter:8080';
 const DEFAULT_USERNAME = config.x.defaultUsername;
 
 /**
@@ -67,7 +68,7 @@ export default async function xRoutes(fastify) {
     }
 
     try {
-      const tweet = await fetchSingleTweet(NITTER_URL, username, postId);
+      const tweet = await fetchSingleTweet(postId);
 
       return {
         postId: tweet.id,
@@ -162,7 +163,7 @@ export default async function xRoutes(fastify) {
     schema: {
       tags: ['admin/x'],
       summary: '리트윗 데이터 재수집',
-      description: '잘못 저장된 리트윗 일정을 Nitter에서 다시 가져와 수정합니다.',
+      description: '잘못 저장된 리트윗 일정을 FxTwitter에서 다시 가져와 수정합니다.',
       security: [{ bearerAuth: [] }],
       body: {
         type: 'object',
@@ -209,55 +210,25 @@ export default async function xRoutes(fastify) {
 
       for (const row of rows) {
         try {
-          // content에서 원본 작성자 추출 (RT @username: 형식)
-          let fetchUsername = row.username || DEFAULT_USERNAME;
-          const rtMatch = row.content?.match(/^RT @(\w+):/);
-          if (rtMatch) {
-            fetchUsername = rtMatch[1];
-          }
-
-          // 원본 작성자의 개별 트윗 페이지에서 가져오기
-          const tweet = await fetchSingleTweet(NITTER_URL, fetchUsername, row.post_id);
-
-          // 래퍼 리트윗은 이 id로 몇 번을 다시 열어도 잘린 채로 나온다.
-          // 원본 계정 타임라인에서 그 글을 찾아 통째로 가져와야 복원된다.
-          let newPostId = null;
-          if (/^RT @\w+:/.test(tweet.text || '')) {
-            const resolved = await resolveWrappedRetweet(NITTER_URL, tweet, fastify.log);
-            if (resolved) newPostId = tweet.id;
-          }
-
-          let newContent = tweet.text;
-          // 원본을 못 찾았으면 딱지와 끝의 …만 정리한다 (본문은 잘린 그대로)
-          const rtPrefixMatch = newContent.match(/^RT @\w+:\s*/);
-          if (rtPrefixMatch) {
-            newContent = newContent.slice(rtPrefixMatch[0].length);
-          }
-          newContent = newContent.replace(/…$/, '').trim();
-
-          // 원본을 찾았으면 그쪽 작성자로 맞춘다
-          if (tweet.originalUsername) fetchUsername = tweet.originalUsername;
-
-          const newTitle = extractTitle(newContent);
-          const newImageUrls = tweet.imageUrls.length > 0 ? JSON.stringify(tweet.imageUrls) : null;
-
-          // schedules 테이블 업데이트
-          await db.query(
-            'UPDATE schedules SET title = ? WHERE id = ?',
-            [newTitle, row.schedule_id]
-          );
-
-          // schedule_x 테이블 업데이트 (원본 작성자 username도 수정)
-          // 원본을 찾았으면 post_id도 원본 것으로 — 그래야 같은 글이 원본 형태로
-          // 다시 들어와도 중복으로 걸러진다
-          await db.query(
-            newPostId
-              ? 'UPDATE schedule_x SET username = ?, content = ?, image_urls = ?, post_id = ? WHERE schedule_id = ?'
-              : 'UPDATE schedule_x SET username = ?, content = ?, image_urls = ? WHERE schedule_id = ?',
-            newPostId
-              ? [fetchUsername, newContent, newImageUrls, newPostId, row.schedule_id]
-              : [fetchUsername, newContent, newImageUrls, row.schedule_id]
-          );
+          const tweet = await fetchSingleTweet(row.post_id);
+          // A historical repost ID can resolve directly to the original status.
+          await withIngestionLock(db, `x:${tweet.id}`, () => withTransaction(db, async connection => {
+            if (row.post_id !== tweet.id) {
+              const [existing] = await connection.query(
+                'SELECT schedule_id FROM schedule_x WHERE post_id = ? AND schedule_id <> ? LIMIT 1',
+                [tweet.id, row.schedule_id]
+              );
+              if (existing.length) throw new Error(`원글이 이미 일정 #${existing[0].schedule_id}에 등록되어 있습니다.`);
+            }
+            await connection.query('UPDATE schedules SET title = ? WHERE id = ?', [
+              extractTitle(tweet.text) || tweet.profile.displayName, row.schedule_id,
+            ]);
+            await connection.query(
+              'UPDATE schedule_x SET username = ?, content = ?, image_urls = ?, post_id = ? WHERE schedule_id = ?',
+              [tweet.profile.username, tweet.text, tweet.imageUrls.length ? JSON.stringify(tweet.imageUrls) : null,
+                tweet.id, row.schedule_id]
+            );
+          }));
 
           // Meilisearch 동기화 + 월별 캐시 무효화
           await syncScheduleById(meilisearch, db, row.schedule_id, fastify.redis);
@@ -265,7 +236,7 @@ export default async function xRoutes(fastify) {
           updated++;
           fastify.log.info(`리트윗 재수집 완료: schedule_id=${row.schedule_id}, post_id=${row.post_id}`);
 
-          // Nitter 부하 방지
+          // Pace manual backfills.
           await new Promise(r => setTimeout(r, 500));
         } catch (err) {
           errors.push({ scheduleId: row.schedule_id, postId: row.post_id, error: err.message });

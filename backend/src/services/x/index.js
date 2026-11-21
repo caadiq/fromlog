@@ -1,6 +1,6 @@
 import { withYoutubeChannelLock, withIngestionLock } from '../../utils/youtubeLock.js';
 import fp from 'fastify-plugin';
-import { fetchTweets, fetchAllTweets, fetchProfile as fetchNitterProfile, extractTitle, extractYoutubeVideoIds } from './scraper.js';
+import { fetchTweets, fetchAllTweets, fetchProfile, extractTitle, extractYoutubeVideoIds } from './scraper.js';
 import { fetchOgCard, extractFirstUrl } from './og.js';
 import { fetchVideoInfo } from '../youtube/api.js';
 import { archiveVideo, inferCategory } from '../videos.js';
@@ -20,7 +20,7 @@ async function xBotPlugin(fastify, opts) {
    * X 프로필 저장 (bot_x 테이블 + Redis 캐시)
    */
   async function saveProfile(username, profile) {
-    if (!profile.displayName && !profile.avatarUrl) return;
+    if (!profile?.displayName && !profile?.avatarUrl) return;
 
     // bot_x 테이블 업데이트
     await fastify.db.query(`
@@ -35,7 +35,7 @@ async function xBotPlugin(fastify, opts) {
       avatarUrl: profile.avatarUrl,
       updatedAt: nowKST(),
     };
-    await fastify.redis.setex(
+    await fastify.redis?.setex(
       `${PROFILE_CACHE_PREFIX}${username}`,
       PROFILE_TTL,
       JSON.stringify(data)
@@ -47,42 +47,42 @@ async function xBotPlugin(fastify, opts) {
    */
   /**
    * 트윗 카드 확정
-   * - Nitter가 준 카드가 유효(제목/이미지 보유)하면 그대로 사용
+   * - FxTwitter가 준 카드가 유효(제목/이미지 보유)하면 그대로 사용
    * - 비었거나 없으면 본문 첫 URL로 OG 직접 추출 (YouTube 등 복구)
    */
   async function resolveCard(tweet) {
-    const nitter = tweet.card && (tweet.card.title || tweet.card.image) ? tweet.card : null;
+    const sourceCard = tweet.card && (tweet.card.title || tweet.card.image) ? tweet.card : null;
 
     // pbs.twimg.com/card_img 이미지는 시간이 지나면 만료(404)되므로 안정적인 원본 OG 이미지로 대체.
     // 이미지가 없거나 만료성 트위터 카드 이미지면 OG 보강 시도.
-    const isEphemeral = nitter?.image && /pbs\.twimg\.com\/card_img\//.test(nitter.image);
-    const needsImage = !nitter || !nitter.image || isEphemeral;
+    const isEphemeral = sourceCard?.image && /pbs\.twimg\.com\/card_img\//.test(sourceCard.image);
+    const needsImage = !sourceCard || !sourceCard.image || isEphemeral;
 
     if (needsImage) {
-      const url = (nitter && nitter.url) || extractFirstUrl(tweet.text);
+      const url = (sourceCard && sourceCard.url) || extractFirstUrl(tweet.text);
       // TikTok은 OG 이미지를 막으므로 oEmbed 썸네일을 온디맨드 프록시 경로로 제공 (만료 URL이라 저장 안 함)
       if (url && /tiktok\.com/.test(url)) {
         const image = `/api/schedules/x-card-thumb/${tweet.id}`;
-        return nitter
-          ? { ...nitter, image }
+        return sourceCard
+          ? { ...sourceCard, image }
           : { url, title: '', description: '', destination: 'tiktok.com', image };
       }
       if (url) {
         try {
           const og = await fetchOgCard(url);
           if (og && og.image) {
-            return nitter
-              ? { ...nitter, image: og.image, description: nitter.description || og.description }
+            return sourceCard
+              ? { ...sourceCard, image: og.image, description: sourceCard.description || og.description }
               : og;
           }
-          // OG 이미지가 없고 Nitter 카드도 없으면 OG 카드라도 반환
-          if (og && !nitter) return og;
+          // OG 이미지가 없고 FxTwitter 카드도 없으면 OG 카드라도 반환
+          if (og && !sourceCard) return og;
         } catch {
           // noop
         }
       }
     }
-    return nitter;
+    return sourceCard;
   }
 
   /** 본문 비교용 정규화 (공백·개행 차이 무시) */
@@ -165,7 +165,7 @@ async function xBotPlugin(fastify, opts) {
     // 리트윗인 경우 원본 작성자를 username으로 사용
     const tweetUsername = tweet.originalUsername || username;
 
-    // 카드 확정: Nitter 카드 우선, 비어있으면 본문 URL로 OG 직접 추출 (fallback)
+    // 카드 확정: FxTwitter 카드 우선, 비어있으면 본문 URL로 OG 직접 추출 (fallback)
     const card = await resolveCard(tweet);
 
     // 트랜잭션으로 INSERT 작업 수행
@@ -311,7 +311,7 @@ async function xBotPlugin(fastify, opts) {
    */
   async function syncNewTweets(bot) {
     const options = { includeRetweets: bot.includeRetweets || false, log: fastify.log };
-    const { tweets, profile } = await fetchTweets(bot.nitterUrl, bot.username, options);
+    const { tweets, profile } = await fetchTweets(bot.username, options);
 
     // 프로필 저장 (DB + 캐시)
     await saveProfile(bot.username, profile);
@@ -354,7 +354,7 @@ async function xBotPlugin(fastify, opts) {
    */
   async function syncAllTweets(bot) {
     const options = { includeRetweets: bot.includeRetweets || false };
-    const tweets = await fetchAllTweets(bot.nitterUrl, bot.username, fastify.log, options);
+    const tweets = await fetchAllTweets(bot.username, fastify.log, options);
 
 
     let addedCount = 0;
@@ -380,11 +380,11 @@ async function xBotPlugin(fastify, opts) {
   }
 
   /**
-   * X 프로필 조회 (Redis 캐시 → bot_x 테이블 → Nitter 직접 조회)
+   * X 프로필 조회 (Redis 캐시 → bot_x 테이블 → FxTwitter 직접 조회)
    */
   async function getProfile(username) {
     // Redis 캐시 확인
-    const cached = await fastify.redis.get(`${PROFILE_CACHE_PREFIX}${username}`);
+    const cached = await fastify.redis?.get(`${PROFILE_CACHE_PREFIX}${username}`);
     if (cached) {
       return JSON.parse(cached);
     }
@@ -402,7 +402,7 @@ async function xBotPlugin(fastify, opts) {
         displayName: row.display_name,
         avatarUrl: row.avatar_url,
       };
-      await fastify.redis.setex(
+      await fastify.redis?.setex(
         `${PROFILE_CACHE_PREFIX}${username}`,
         PROFILE_TTL,
         JSON.stringify(data)
@@ -410,10 +410,9 @@ async function xBotPlugin(fastify, opts) {
       return data;
     }
 
-    // bot_x에 없으면 Nitter에서 직접 조회 (리트윗 원본 작성자 등)
+    // bot_x에 없으면 FxTwitter에서 직접 조회 (리트윗 원본 작성자 등)
     try {
-      const nitterUrl = fastify.config?.nitter?.url || process.env.NITTER_URL || 'http://nitter:8080';
-      const profile = await fetchNitterProfile(nitterUrl, username);
+      const profile = await fetchProfile(username);
       if (profile) {
         const data = {
           username: profile.username,
@@ -421,7 +420,7 @@ async function xBotPlugin(fastify, opts) {
           avatarUrl: profile.avatarUrl,
         };
         // Redis 캐시에 저장
-        await fastify.redis.setex(
+        await fastify.redis?.setex(
           `${PROFILE_CACHE_PREFIX}${username}`,
           PROFILE_TTL,
           JSON.stringify(data)
@@ -429,7 +428,7 @@ async function xBotPlugin(fastify, opts) {
         return data;
       }
     } catch (err) {
-      fastify.log.error(`Nitter 프로필 조회 실패 (${username}): ${err.message}`);
+      fastify.log.error(`FxTwitter 프로필 조회 실패 (${username}): ${err.message}`);
     }
 
     return null;

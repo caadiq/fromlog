@@ -1,10 +1,9 @@
 /**
- * 기존 X 트윗의 content를 Nitter에서 다시 가져와서 원본 URL로 업데이트
+ * 기존 X 트윗의 content를 FxTwitter에서 다시 가져와서 원본 URL로 업데이트
  */
 import mysql from 'mysql2/promise';
 
-const NITTER_URL = process.env.NITTER_URL || 'http://nitter:8080';
-const USERNAME = 'realfromis_9';
+import { fetchSingleTweet } from '../src/services/x/scraper.js';
 
 // DB 연결
 const db = await mysql.createConnection({
@@ -13,50 +12,6 @@ const db = await mysql.createConnection({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
 });
-
-/**
- * 트윗 HTML 컨텐츠에서 텍스트 추출 (링크는 원본 URL 사용)
- */
-function extractTextFromHtml(html) {
-  return html
-    .replace(/<br\s*\/?>/g, '\n')
-    .replace(/<a[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g, (match, href, text) => {
-      if (href.startsWith('/')) {
-        return text;
-      }
-      return href;
-    })
-    .replace(/<[^>]+>/g, '')
-    .trim();
-}
-
-/**
- * Nitter에서 단일 트윗 조회
- */
-async function fetchTweetContent(postId) {
-  const url = `${NITTER_URL}/${USERNAME}/status/${postId}`;
-  const res = await fetch(url);
-
-  if (!res.ok) {
-    throw new Error(`트윗을 찾을 수 없습니다 (${res.status})`);
-  }
-
-  const html = await res.text();
-
-  const mainTweetMatch = html.match(/<div id="m" class="main-tweet">([\s\S]*?)<div id="r" class="replies">/);
-  if (!mainTweetMatch) {
-    throw new Error('트윗 내용을 파싱할 수 없습니다');
-  }
-
-  const container = mainTweetMatch[1];
-  const contentMatch = container.match(/<div class="tweet-content[^"]*"[^>]*>([\s\S]*?)<\/div>/);
-
-  if (!contentMatch) {
-    throw new Error('트윗 컨텐츠를 찾을 수 없습니다');
-  }
-
-  return extractTextFromHtml(contentMatch[1]);
-}
 
 // 메인 실행
 async function main() {
@@ -87,7 +42,7 @@ async function main() {
     console.log(`[${schedule_id}] post_id: ${post_id} - 업데이트 중...`);
 
     try {
-      const newContent = await fetchTweetContent(post_id);
+      const { text: newContent } = await fetchSingleTweet(post_id);
 
       // content가 변경되었는지 확인
       if (newContent !== content) {

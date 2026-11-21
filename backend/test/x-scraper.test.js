@@ -1,48 +1,63 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extractYoutubeVideoIds, parseTweets, fetchTweets, fetchAllTweets, resolveWrappedRetweet } from '../src/services/x/scraper.js';
-const item = (id, author, text, extra = '') => `<div class="timeline-item " data-username="${author}"><a href="/${author}/status/${id}"></a><span class="tweet-date"><a title="Sep 24, 2026 · 10:00 AM UTC"></a></span><div class="tweet-content">${text}</div>${extra}</div>`;
-const card = '<a class="card-container" href="https://youtube.com/watch?feature=share&amp;v=abcdefghijk"><h2 class="card-title">영상</h2></a>';
+import { extractYoutubeVideoIds, fetchTweets, fetchAllTweets, fetchSingleTweet } from '../src/services/x/scraper.js';
 test('YouTube URLs support query order, live/embed/mobile, punctuation and deduplication', () => {
   assert.deepEqual(extractYoutubeVideoIds('https://youtu.be/abcdefghijk https://m.youtube.com/watch?feature=share&amp;v=abcdefghijk youtube.com/shorts/abcdefghij1 https://youtube.com/live/abcdefghij2 https://youtube.com/embed/abcdefghij3 (https://youtu.be/abcdefghij4).'), ['abcdefghijk', 'abcdefghij1', 'abcdefghij2', 'abcdefghij3', 'abcdefghij4']);
   assert.deepEqual(extractYoutubeVideoIds('https://notyoutube.com/watch?v=abcdefghijk https://evil.youtube.com/watch?v=abcdefghijk https://youtu.be/abcdefghijkmore'), []);
 });
-test('retweet author belongs to its own item; pinned and retweet policy stay intact', () => {
-  const html = item('1', 'wrong', '첫 글') + item('2', 'right', '리트윗', '<div class="retweet-header"></div>') + item('3', 'pinned', '고정', '<div class="pinned"></div>');
-  const rows = parseTweets(html, 'feed', { includeRetweets: true });
-  assert.equal(rows.length, 2); assert.equal(rows[1].originalUsername, 'right');
-  assert.equal(rows[1].url, 'https://x.com/right/status/2');
-  assert.equal(parseTweets(html, 'feed').length, 1);
+
+const author = { screen_name: 'Author', name: '작성자', avatar_url: 'https://example.org/avatar' };
+const status = { type: 'status', id: '2123748198904889779', text: '첫 줄\n다음 줄…', author, created_timestamp: 1795176002 };
+
+test('preserves author, source time, media and link cards; filters reposts, pinned and unrelated entries', async t => {
+  const repost = { ...status, id: '102', author: { ...author, screen_name: 'Original' }, reposted_by: author };
+  const rich = { ...status, media: { photos: [{ url: 'photo1' }, { url: 'photo2' }] },
+    quote: { media: { videos: [{ thumbnail_url: 'gif-preview' }] } },
+    card: { url: 'https://youtu.be/abcdefghijk', title: '영상', domain: 'youtu.be', image: { url: 'thumbnail' } } };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 200, results: [
+    rich, repost, { ...status, is_pinned: true }, { ...status, author: repost.author },
+  ] }));
+  const { tweets, profile } = await fetchTweets('author');
+  assert.equal(tweets.length, 1);
+  assert.equal(profile.displayName, '작성자');
+  assert.equal(tweets[0].text, status.text);
+  assert.equal(tweets[0].time.toISOString(), '2026-11-20T12:00:02.000Z');
+  assert.deepEqual(tweets[0].imageUrls, ['photo1', 'photo2']);
+  assert.deepEqual(tweets[0].videoThumbnails, ['gif-preview']);
+  assert.equal(tweets[0].card.image, 'thumbnail');
+  const result = await fetchTweets('author', { includeRetweets: true });
+  assert.equal(result.tweets[1].originalUsername, 'Original');
+  assert.equal(result.tweets[1].url, 'https://x.com/Original/status/102');
 });
-test('images, video thumbnails, card and KST source timestamp are kept separate', () => {
-  const [row] = parseTweets(item('1', 'author', '본문<br>다음 줄', '<a href="/pic/orig/media%2Fphoto.jpg"></a><img src="/pic/ext_tw_video_thumb%2F123%2Fimg%2Fthumb.jpg">' + card), 'author');
-  assert.deepEqual(row.imageUrls, ['https://pbs.twimg.com/media/photo.jpg']);
-  assert.deepEqual(row.videoThumbnails, ['https://pbs.twimg.com/ext_tw_video_thumb/123/img/thumb.jpg']);
-  assert.equal(row.card.url, 'https://youtube.com/watch?feature=share&v=abcdefghijk');
-  assert.equal(row.text, '본문\n다음 줄'); assert.equal(row.time.toISOString(), '2026-09-24T10:00:00.000Z');
+
+test('manual lookup follows the canonical post ID returned for a historical repost', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.pathname, '/2/status/999');
+    return Response.json({ code: 200, status });
+  });
+  assert.equal((await fetchSingleTweet('999')).id, status.id);
 });
-test('long tweet hydration restores card/video as well as text', async t => {
-  t.mock.method(globalThis, 'fetch', async url => ({ ok: true, text: async () => String(url).includes('/status/')
-    ? '<div id="m" class="main-tweet">' + item('1', 'author', '더 길고 완전한 본문입니다', '<img src="/pic/tweet_video_thumb%2Fthumb.jpg">' + card) + '<div id="r" class="replies">'
-    : item('1', 'author', '더 길고…') }));
-  const { tweets: [row] } = await fetchTweets('https://nitter.test', 'author');
-  assert.equal(row.text, '더 길고 완전한 본문입니다'); assert.equal(row.truncated, false);
-  assert.equal(row.videoThumbnails.length, 1); assert.ok(row.card);
+
+test('embedded upstream errors and malformed timelines are not recorded as successful empty polls', async t => {
+  const payloads = [{ code: 429 }, { code: 200 }];
+  t.mock.method(globalThis, 'fetch', async () => Response.json(payloads.shift()));
+  await assert.rejects(fetchTweets('author'), err => err.status === 429 && err.request.service === 'fxtwitter');
+  await assert.rejects(fetchTweets('author'), /타임라인/);
 });
-test('RT wrapper resolves the body author and does not pick another notice with the same prefix', async t => {
-  const body = '프로미스나인 새 방송 공지 오늘 방영합니다!';
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => item('10', 'original', body) + item('11', 'original', '프로미스나인 새 방송 공지 오늘 방영합니다! 다른 편입니다') }));
-  const tweet = { id: '12', text: `RT @original: ${body}`, originalUsername: 'wrapper', time: new Date(), imageUrls: [] };
-  assert.equal(await resolveWrappedRetweet('https://nitter.test', tweet), true);
-  assert.equal(tweet.id, '10'); assert.equal(tweet.originalUsername, 'original'); assert.equal(tweet.text, body);
+
+test('full sync follows cursors through filtered pages and deduplicates overlapping posts', async t => {
+  const cursors = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const cursor = url.searchParams.get('cursor');
+    cursors.push(cursor);
+    const results = cursor ? [status, status] : [{ ...status, reposted_by: author }];
+    return Response.json({ code: 200, results, cursor: { bottom: cursor ? null : 'next' } });
+  });
+  assert.equal((await fetchAllTweets('author')).length, 1);
+  assert.deepEqual(cursors, [null, 'next']);
 });
-test('Nitter error HTML is not reported as a successful empty timeline', async t => {
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<div class="error-panel">No authentication available</div>' }));
-  await assert.rejects(fetchTweets('https://nitter.test', 'author'), /error page/);
-});
-test('full timeline terminates on repeated cursors instead of looping forever', async t => {
-  let calls = 0;
-  t.mock.method(globalThis, 'fetch', async () => { calls++; return { ok: true, text: async () => item('1', 'author', '본문') + '<div class="show-more"><a href="?cursor=same">More</a></div>' }; });
-  await assert.rejects(fetchAllTweets('https://nitter.test', 'author'), /repeated.*cursor/);
-  assert.equal(calls, 2);
+
+test('full sync rejects repeated cursors', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 200, results: [status], cursor: { bottom: 'same' } }));
+  await assert.rejects(fetchAllTweets('author'), /repeated.*cursor/);
 });

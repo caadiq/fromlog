@@ -1,6 +1,6 @@
 /**
  * URL에서 Open Graph 메타데이터 직접 추출
- * Nitter가 카드를 비워서 줄 때(주로 YouTube) fallback으로 사용.
+ * FxTwitter가 카드를 비워서 줄 때(주로 YouTube) fallback으로 사용.
  */
 
 import { fetchPublicText } from '../../utils/publicFetch.js';

@@ -57,7 +57,6 @@ function formatBotResponse(row) {
  */
 export default async function xBotsRoutes(fastify) {
   const { db, scheduler } = fastify;
-  const nitterUrl = process.env.NITTER_URL || 'http://nitter:8080';
 
   /**
    * POST /api/admin/x-bots/lookup
@@ -92,7 +91,7 @@ export default async function xBotsRoutes(fastify) {
     const { username } = request.body;
 
     try {
-      const profile = await fetchProfile(nitterUrl, username);
+      const profile = await fetchProfile(username);
       return profile;
     } catch (err) {
       return badRequest(reply, err.message);
@@ -223,7 +222,6 @@ export default async function xBotsRoutes(fastify) {
       dbId: result.insertId,
       type: 'x',
       username,
-      nitterUrl: process.env.NITTER_URL || 'http://nitter:8080',
       textFilters: text_filters || [],
       includeRetweets: include_retweets,
       extractYoutube: extract_youtube,

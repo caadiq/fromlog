@@ -537,7 +537,7 @@ YouTube 봇 삭제
 ## 관리자 - X 봇 (인증 필요)
 
 ### POST /admin/x-bots/lookup
-X username으로 프로필 정보 조회 (Nitter 사용)
+X username으로 프로필 정보 조회 (FxTwitter 사용)
 
 **Request Body:**
 ```json
@@ -809,7 +809,7 @@ YouTube 일정 수정 (영상 유형)
 ## 관리자 - X (인증 필요)
 
 ### GET /admin/x/post-info
-X 게시글 정보 조회 (Nitter 스크래핑)
+X 게시글 정보 조회 (FxTwitter JSON API)
 
 **Query Parameters:**
 - `postId` - 게시글 ID (필수)
@@ -952,7 +952,7 @@ X 일정 저장
 
 ---
 
-## 관리자 - Nitter 세션 (전용 키)
+## 관리자 - 기존 독립 Nitter 인스턴스 세션 (전용 키)
 
 X가 자동 로그인을 막아 세션은 브라우저에서 뽑는다. 크롬 확장(`/docker/extension/nitter-session`)이
 x.com 쿠키를 읽어 이 API로 보내면 `sessions.jsonl`이 갱신되고, 호스트 크론이 1분 내 nitter를 재시작한다.
