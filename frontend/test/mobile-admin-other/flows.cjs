@@ -39,6 +39,31 @@ for(const [type,label]of [['youtube','YouTube'],['x','X'],['schedule','반복 �
  await dialog(p).getByRole('button',{name:'추가',exact:true}).click();await dialog(p).waitFor({state:'hidden'});assert.ok(writes(s).some(x=>x.p===`/admin/${type}-bots`));
  await p.getByRole('button',{name:`검증 ${type} 수정`,exact:true}).click();await dialog(p).getByRole('button',{name:'수정',exact:true}).click();await dialog(p).waitFor({state:'hidden'});assert.ok(writes(s).some(x=>x.p.startsWith(`/admin/${type}-bots/`)&&x.method==='PUT'));
 });
+test('bot scheduled date and time fit on a narrow mobile screen', async ({page:p,state:s}) => {
+  await p.setViewportSize({width:320,height:740});
+  s.respond = async ({p:path,req}) => path.endsWith('/scheduled') && req.method() === 'GET'
+    ? {body:{scheduled:{id:4255,title:'방판소녀들 시즌3 EP.2',date:'2026-11-26',time:'19:00'}}}
+    : null;
+  await goto(p,'/admin/schedule/bots');
+  await p.getByRole('button',{name:'검증 youtube 수정',exact:true}).click();
+  const date = dialog(p).getByRole('button',{name:'2026. 11. 26.',exact:true});
+  const time = dialog(p).getByRole('button',{name:'19:00',exact:true});
+  await date.scrollIntoViewIfNeeded();
+  const dateBounds = await date.boundingBox();
+  const timeBounds = await time.boundingBox();
+  assert.ok(Math.abs(dateBounds.y - timeBounds.y) < 1);
+  assert.ok(Math.abs(dateBounds.height - timeBounds.height) < 1);
+  assert.ok(dateBounds.x + dateBounds.width < timeBounds.x);
+  await date.click();
+  const panel = dialog(p).locator('[data-picker-panel]');
+  const panelBounds = await panel.boundingBox();
+  assert.ok(panelBounds.x >= 0 && panelBounds.x + panelBounds.width <= 320);
+  await panel.getByRole('button',{name:'25',exact:true}).click();
+  await dialog(p).getByRole('button',{name:'예정 일정 저장',exact:true}).click();
+  await dialog(p).getByText('저장했습니다',{exact:true}).waitFor();
+  const request = writes(s).find(x=>x.p.endsWith('/scheduled') && x.method==='PUT');
+  assert.deepEqual(request.body,{date:'2026-11-25',time:'19:00',title:'방판소녀들 시즌3 EP.2'});
+});
 test('bot FAB Back closes menu on same page',async({page:p})=>{
  await goto(p,'/admin/theme');await goto(p,'/admin/schedule/bots');await p.getByRole('button',{name:'봇 추가',exact:true}).click();await p.getByRole('button',{name:'YouTube 봇 추가'}).waitFor();await p.goBack();await p.waitForTimeout(350);assert.equal(new URL(p.url()).pathname,'/admin/schedule/bots');assert.equal(await p.getByRole('button',{name:'YouTube 봇 추가'}).count(),0);
 });

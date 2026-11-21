@@ -662,8 +662,10 @@ function YouTubeBotDialog({ isOpen, onClose, botId = null, onSuccess, mobile = f
                         placeholder="예정 일정 제목"
                         className="w-full border border-hairline px-3 py-2 text-[13.5px] font-semibold text-ink outline-none focus:border-ink"
                       />
-                      <div className="grid grid-cols-2 gap-3">
-                        <DatePicker value={schedDate} onChange={setSchedDate} />
+                      <div className={`grid gap-3 ${mobile
+                        ? 'relative grid-cols-[3fr_2fr] whitespace-nowrap [&>div:first-child]:static [&_[data-picker-panel]]:left-0 [&_[data-picker-panel]]:w-full [&_[data-picker-panel]]:max-w-xs'
+                        : 'grid-cols-2'}`}>
+                        <DatePicker value={schedDate} onChange={setSchedDate} numeric={mobile} />
                         <Dropdown
                           value={schedTime}
                           options={TIME_OPTIONS}

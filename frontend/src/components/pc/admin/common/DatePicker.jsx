@@ -7,6 +7,7 @@
  * @param {function} onChange - 날짜 변경 콜백
  * @param {string} placeholder - 플레이스홀더 텍스트
  * @param {boolean} showDayOfWeek - 요일 표시 여부
+ * @param {boolean} numeric - 연·월·일을 점으로 구분해 표시
  * @param {number} minYear - 선택 가능한 최소 연도 (기본값: 2000)
  */
 import usePickerViewport from '@/hooks/common/usePickerViewport';
@@ -22,6 +23,7 @@ function DatePicker({
   onChange,
   placeholder = '날짜 선택',
   showDayOfWeek = false,
+  numeric = false,
   minYear = 2000,
   min,
   max,
@@ -110,12 +112,13 @@ function DatePicker({
   const formatDisplayDate = (dateStr) => {
     if (!dateStr) return '';
     const [y, m, d] = dateStr.split('-');
+    const dateLabel = numeric ? `${y}. ${Number(m)}. ${Number(d)}.` : `${y}년 ${Number(m)}월 ${Number(d)}일`;
     if (showDayOfWeek) {
       const date = new Date(parseInt(y), parseInt(m) - 1, parseInt(d));
       const dayOfWeek = WEEKDAYS[date.getDay()];
-      return `${y}년 ${parseInt(m)}월 ${parseInt(d)}일 (${dayOfWeek})`;
+      return `${dateLabel} (${dayOfWeek})`;
     }
-    return `${y}년 ${parseInt(m)}월 ${parseInt(d)}일`;
+    return dateLabel;
   };
 
   const isSelected = (day) => {
