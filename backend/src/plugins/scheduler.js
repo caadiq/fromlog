@@ -25,12 +25,18 @@ export function botAlertLabel(botId, bot) {
   return `${service} · ${name}`;
 }
 
+// FxTwitter can return 404 for working timelines during a service interruption.
+function isTimelineNotFound(err) {
+  return err?.status === 404 && err.request?.service === 'fxtwitter'
+    && /^\/2\/profile\/\w+\/statuses$/.test(err.request.path);
+}
+
 export function isTransientBotError(err) {
   const text = `${err?.message || ''} ${err?.code || ''} ${err?.cause?.message || ''} ${err?.cause?.code || ''}`.toLowerCase();
   // Explicit credentials/configuration failures must not be hidden by retrying fetch wrappers.
   if (/quota|api.?key|keyinvalid|unauthori[sz]ed|forbidden|certificate|cert_|invalid url|session expired|세션 만료/.test(text)) return false;
   const status = Number(err?.status || err?.statusCode || err?.response?.status || text.match(/http\s*(\d{3})/)?.[1]);
-  if (status) return status === 408 || status === 429 || status >= 500 && status <= 599;
+  if (status) return isTimelineNotFound(err) || status === 408 || status === 429 || status >= 500 && status <= 599;
   return /eai_again|enotfound|econnrefused|econnreset|enetunreach|ehostunreach|etimedout|und_err_|fetch failed|getaddrinfo|timeout|timed out|타임아웃|abort/.test(text);
 }
 
@@ -72,6 +78,12 @@ export function describeBotError(bot, err) {
   // 레이트 리밋
   if (all.includes('http 429') || all.includes('rate limit')) {
     return { reason: '요청이 너무 잦아 차단됨 (레이트 리밋)', action: '봇 주기를 늘려주세요.' };
+  }
+  if (isTimelineNotFound(err)) {
+    return {
+      reason: 'FxTwitter 타임라인 조회 실패 (404)',
+      action: '자동으로 재시도합니다. 장시간 지속되면 계정명과 FxTwitter 상태를 확인해주세요.',
+    };
   }
   // 대상 없음
   if (all.includes('http 404')) {

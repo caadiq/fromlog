@@ -198,6 +198,17 @@ test('restart retains backoff; weekly recovery runs even after the polling windo
   assert.equal((await f.fastify.scheduler.getStatus('youtube-1')).status, 'running'); assert.equal(f.alerts.length, 2);
 });
 
+test('only FxTwitter timeline 404s enter automatic recovery', async t => {
+  const { fetchTweets, fetchSingleTweet } = await import('../src/services/x/scraper.js');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 404 }, { status: 404 }));
+  await assert.rejects(fetchTweets('realfromis_9'), err => {
+    assert.equal(isTransientBotError(err), true);
+    assert.match(describeBotError({ type: 'x' }, err).action, /자동으로 재시도/);
+    return true;
+  });
+  await assert.rejects(fetchSingleTweet('123'), err => err.status === 404 && !isTransientBotError(err));
+});
+
 test('temporary failures are distinguished from credentials and configuration', () => {
   for (const message of ['HTTP 502', 'HTTP 503', 'HTTP 429', '요청 타임아웃', 'fetch failed', 'EAI_AGAIN']) assert.equal(isTransientBotError(Error(message)), true, message);
   for (const message of ['HTTP 403', 'HTTP 401', 'HTTP 404', 'quotaExceeded', 'API key not valid', 'fetch failed certificate expired', 'session expired']) assert.equal(isTransientBotError(Error(message)), false, message);

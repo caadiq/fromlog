@@ -295,6 +295,7 @@ PUSH_INTERNAL_KEY=...   # 내부 스크립트가 알림 발송 시 사용
 > - `backend/firebase-service-account.json` (서버 발송용)
 
 ### 관련 문서
+- [작업 인수인계서](docs/claude-handoff.md) — 최근 운영 상태와 이어서 확인할 일정 큐
 
 - [사이트 전체 검증 계획 및 진행 현황](docs/site-validation-plan.md)
 - [11/09 운영 배포](docs/deployments/2026-11-09.md) — 관리자 로그인 폼 순간 노출 수정
