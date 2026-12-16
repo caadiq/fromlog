@@ -165,14 +165,13 @@ test('network failures keep ownership enabled, back off past ten errors, then re
     await f.run(); await f.sweep(); assert.equal(f.calls(), attempt);
     t.mock.timers.setTime(Date.parse(status.nextRetryAt));
   }
-  assert.equal(f.alerts.length, 1);
+  assert.equal(f.alerts.length, 0);
   const retry = f.sweep(); while (f.calls() < 13) await new Promise(setImmediate);
   await f.run(); assert.equal(f.calls(), 13);
   f.resolve({ addedCount: 0 }); await retry;
   const status = await f.fastify.scheduler.getStatus('youtube-1');
   assert.equal(status.status, 'running'); assert.equal(status.nextRetryAt, null); assert.equal(status.consecutiveErrors, 0);
-  assert.deepEqual(f.alerts.map(a => a.data.kind), ['bot_recovering', 'bot_recovered']);
-  assert.ok(f.alerts.every(a => a.title.startsWith('YouTube 봇 · Test —')));
+  assert.equal(f.alerts.length, 0);
 });
 
 test('manual stop cancels recovery and restart never re-enables disabled bots', async t => {
@@ -195,7 +194,7 @@ test('restart retains backoff; weekly recovery runs even after the polling windo
   t.mock.timers.setTime(Date.parse(before.nextRetryAt));
   const retry = f.sweep(); while (f.calls() < 2) await new Promise(setImmediate);
   f.resolve({ addedCount: 1, foundTarget: true }); await retry;
-  assert.equal((await f.fastify.scheduler.getStatus('youtube-1')).status, 'running'); assert.equal(f.alerts.length, 2);
+  assert.equal((await f.fastify.scheduler.getStatus('youtube-1')).status, 'running'); assert.equal(f.alerts.length, 0);
 });
 
 test('only FxTwitter timeline 404s enter automatic recovery', async t => {
@@ -225,7 +224,7 @@ for (const failure of [false, true]) test(`manual stop during recovery cannot re
   await retry; t.mock.timers.setTime(9000000); await f.sweep();
   const status = await f.fastify.scheduler.getStatus('youtube-1');
   assert.equal(status.status, 'stopped'); assert.equal(status.nextRetryAt, null);
-  assert.equal(f.calls(), 2); assert.equal(f.row.enabled, 0); assert.equal(f.alerts.length, 1);
+  assert.equal(f.calls(), 2); assert.equal(f.row.enabled, 0); assert.equal(f.alerts.length, 0);
 });
 
 test('admin bot API exposes recovery status and retry deadline', async () => {
@@ -254,7 +253,34 @@ test('bot alerts distinguish X and YouTube accounts with the same display name',
   assert.equal(botAlertLabel('x-1'), 'X 봇 · x-1');
 });
 
-test('X persists one alert across flapping and only announces a stable recovery', async t => {
+test('X retries on minute boundaries and shortens a saved 30-minute wait', async t => {
+  const start = Date.parse('2026-12-14T06:03:01+09:00');
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const f = await fixture(t, false, 'x');
+  const scheduler = f.fastify.scheduler;
+  for (const minutes of [1, 2, 4, 5, 5, 5]) {
+    const run = f.run();
+    f.reject(Error('HTTP 500'));
+    await run;
+    const status = await scheduler.getStatus('x-1');
+    const deadline = Math.floor(Date.now() / 60000) * 60000 + minutes * 60000;
+    assert.equal(Date.parse(status.nextRetryAt), deadline);
+    t.mock.timers.setTime(deadline + 1000);
+  }
+  assert.equal(recoveryDelayMs(6, 'youtube'), 30 * 60000);
+  const saved = await scheduler.getStatus('x-1');
+  saved.nextRetryAt = new Date(Date.parse(saved.lastCheckAt) + 30 * 60000).toISOString();
+  f.values.set('bot:status:x-1', JSON.stringify(saved));
+  await scheduler.startBot('x-1', { runImmediately: false, resetErrors: false });
+  assert.equal(Date.parse((await scheduler.getStatus('x-1')).nextRetryAt), Date.now() - 1000);
+  const retry = f.run();
+  assert.equal(f.calls(), 7);
+  f.resolve({ addedCount: 0 });
+  await retry;
+  assert.equal((await scheduler.getStatus('x-1')).status, 'running');
+});
+
+test('X tracks unstable connections and stable recovery without sending pushes', async t => {
   const start = 1000000;
   t.mock.timers.enable({ apis: ['Date'], now: start });
   const f = await fixture(t, false, 'x');
@@ -268,15 +294,14 @@ test('X persists one alert across flapping and only announces a stable recovery'
   await tick(2, false); assert.equal(f.alerts.length, 0);
   await tick(3, true);
   await tick(5, false);
-  await tick(6, true); assert.equal(f.alerts.length, 1);
+  await tick(6, true); assert.equal(f.alerts.length, 0);
   let saved = JSON.parse(f.values.get('bot:status:x-1'));
   assert.equal(saved.xAlertIncident.notified, true);
-  await tick(8, false); assert.equal(f.alerts.length, 1);
-  await tick(9, true); assert.equal(f.alerts.length, 1);
+  await tick(8, false); assert.equal(f.alerts.length, 0);
+  await tick(9, true); assert.equal(f.alerts.length, 0);
   await tick(11, false);
   await tick(12, false);
-  await tick(16, false); assert.equal(f.alerts.length, 2);
-  assert.equal(f.alerts[1].data.kind, 'bot_recovered');
+  await tick(16, false); assert.equal(f.alerts.length, 0);
   saved = JSON.parse(f.values.get('bot:status:x-1'));
   assert.equal(saved.xAlertIncident, null);
 });

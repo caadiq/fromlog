@@ -71,37 +71,25 @@ test('manual recovery cancels stale pending stop alerts', {skip:process.env.OPS_
  const db=mysql.createPool({host:'127.0.0.1',user:'root',database:'ops_test'});await db.query('DELETE FROM bot_ops_alerts');const outbox=createOpsAlerts(db,quiet,async()=>({skipped:true}));await outbox.enqueue({title:'test',data:{botId:'youtube-1'}});await outbox.flush();await outbox.cancel('youtube-1');assert.equal((await db.query('SELECT * FROM bot_ops_alerts'))[0].length,0);await db.end();
 });
 
-test('startup outages clear silently or send one summary while stops remain immediate', {
+test('recovery pushes stay silent across restarts and stop alerts still reach devices', {
   skip: process.env.OPS_AUDIT_DB !== '1',
 }, async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
   const db = mysql.createPool({ host: '127.0.0.1', user: 'root', database: 'ops_test' });
   t.after(() => db.end());
   await db.query('DELETE FROM bot_ops_alerts');
   const messages = [];
-  const send = async (_, payload) => {
-    messages.push(payload);
+  const queue = createOpsAlerts(db, quiet, async (_, payload) => {
+    messages.push(payload.data.kind);
     return { sent: 1, failed: 0 };
-  };
-  const queue = createOpsAlerts(db, quiet, send);
-  const notice = (botId, kind) => ({ title: botId + ' — 상태', data: { botId, kind } });
-  for (const botId of ['youtube-1', 'youtube-2', 'festival-1']) {
-    await queue.enqueue(notice(botId, 'bot_recovering'));
+  });
+  for (const kind of ['bot_recovering', 'bot_recovered']) {
+    const payload = { data: { botId: kind, kind } };
+    assert.equal((await queue.enqueue(payload)).queued, false);
+    await db.query('INSERT INTO bot_ops_alerts (id, bot_id, payload) VALUES (UUID(), ?, ?)',
+      [kind, JSON.stringify(payload)]);
   }
+  await queue.enqueue({ data: { botId: 'x-1', kind: 'bot_stopped' } });
   await queue.flush();
-  assert.equal(messages.length, 0);
-  const restarted = createOpsAlerts(db, quiet, send);
-  await restarted.enqueue(notice('youtube-1', 'bot_recovered'));
-  await restarted.enqueue(notice('x-1', 'bot_stopped'));
-  await restarted.flush();
-  assert.deepEqual(messages.map(m => m.data.kind), ['bot_stopped']);
-  t.mock.timers.tick(600000);
-  await restarted.flush();
-  assert.equal(messages.length, 2);
-  assert.match(messages[1].title, /봇 2개/);
-  assert.doesNotMatch(messages[1].body, /youtube-1/);
+  assert.deepEqual(messages, ['bot_stopped']);
   assert.equal((await db.query('SELECT * FROM bot_ops_alerts'))[0].length, 0);
-  await restarted.enqueue(notice('festival-1', 'bot_recovered'));
-  await restarted.flush();
-  assert.equal(messages[2].data.kind, 'bot_recovered');
 });
