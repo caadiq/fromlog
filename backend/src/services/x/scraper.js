@@ -106,8 +106,9 @@ export async function fetchSingleTweet(postId) {
   return tweetFrom(status);
 }
 
-async function fetchPage(username, includeRetweets, cursor) {
+async function fetchPage(username, includeRetweets, cursor, withReplies = false) {
   const params = { count: '20' };
+  if (withReplies) params.with_replies = '1';
   if (cursor) params.cursor = cursor;
   const data = await request(profilePath(username) + '/statuses', params);
   if (!Array.isArray(data.results)) throw new Error('FxTwitter 타임라인 응답이 올바르지 않습니다.');
@@ -120,14 +121,36 @@ async function fetchPage(username, includeRetweets, cursor) {
     if (!owner?.screen_name) throw new Error('FxTwitter 타임라인 작성자가 누락되었습니다.');
     if (owner.screen_name.toLowerCase() !== handle) continue;
     profile ??= profileFrom(owner);
+    // The default timeline keeps self-threads but not replies to other accounts.
+    const replyTo = withReplies && !status.reposted_by && status.replying_to?.screen_name;
+    if (replyTo && replyTo.toLowerCase() !== handle) continue;
     if (status.pinned || status.is_pinned || (status.reposted_by && !includeRetweets)) continue;
     tweets.push(tweetFrom(status));
   }
   return { tweets, profile, next: data.results.length ? data.cursor?.bottom : null };
 }
 
+/**
+ * 최근 게시글 조회. FxTwitter의 기본 타임라인만 404/5xx를 내는 장애가 있어
+ * 실패하면 답글 포함 타임라인으로 한 번 더 조회한다.
+ * 전체 동기화는 두 타임라인의 커서가 달라 이 우회를 쓰지 않는다.
+ */
 export async function fetchTweets(username, options = {}) {
-  return fetchPage(username, options.includeRetweets);
+  try {
+    return await fetchPage(username, options.includeRetweets);
+  } catch (err) {
+    if (!(err.status === 404 || err.status >= 500)) throw err;
+    let page;
+    try {
+      page = await fetchPage(username, options.includeRetweets, undefined, true);
+    } catch (fallbackErr) {
+      // 재시도 정책은 기본 타임라인 오류를 기준으로 하고, 우회 실패는 진단에 함께 남긴다.
+      err.cause ??= fallbackErr;
+      throw err;
+    }
+    options.log?.info?.(`[FxTwitter] @${username}: 기본 타임라인 ${err.status}, 답글 포함 조회로 대체`);
+    return page;
+  }
 }
 
 export async function fetchAllTweets(username, log, options = {}) {
