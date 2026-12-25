@@ -709,6 +709,20 @@ async function schedulerPlugin(fastify, opts) {
     }
   }, { timezone: TIMEZONE });
 
+  // 주간 봇 일일 확인 — 매일 23:30 KST
+  // 주간 봇은 본편 시간에만 폴링하므로, 그 사이 올라온 쇼츠·늦은 본편을 하루 한 번 거둔다.
+  const dailyTask = cron.schedule('30 23 * * *', async () => {
+    try {
+      for (const bot of await getYouTubeBotsFromDB()) {
+        if (!bot.enabled || !bot.weeklySchedule || !tasks.has(bot.id) || burstTimers.has(bot.id)) continue;
+        fastify.log.info(`[${bot.id}] 일일 확인 시작`);
+        await runSync(bot.id, bot, getSyncFunction(bot), { setRunningStatus: true });
+      }
+    } catch (err) {
+      fastify.log.error(`주간 봇 일일 확인 실패: ${err.message}`);
+    }
+  }, { timezone: TIMEZONE });
+
   const recoveryTask = cron.schedule('* * * * *', retryRecovering, { timezone: TIMEZONE });
   const alertTask = alerts ? cron.schedule('* * * * *', () => alerts.flush(), { timezone: TIMEZONE }) : null;
 
@@ -726,6 +740,7 @@ async function schedulerPlugin(fastify, opts) {
   // 앱 종료 시 모든 봇 정지
   fastify.addHook('onClose', async () => {
     deadlineTask.stop();
+    dailyTask.stop();
     recoveryTask.stop();
     alertTask?.stop();
     await stopAll();

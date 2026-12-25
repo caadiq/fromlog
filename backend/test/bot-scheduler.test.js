@@ -27,11 +27,11 @@ async function fixture(t, weekly = false, type = 'youtube') {
   await schedulerPlugin(fastify, { sendOpsAlert: async (db, payload) => { alerts.push(payload); return { sent: 1, failed: 0 }; } });
   await fastify.scheduler.startBot(`${type}-1`, { runImmediately: false });
   t.after(() => hooks.onClose());
-  return { fastify, tasks, intervals, values, row, alerts, reject: err => reject(err), calls: () => calls, resolve: result => resolve(result), sweep: () => tasks[1].callback(), run: () => tasks.filter(task => !task.stopped && task.expression !== '* * * * *' && task.expression !== '5 0 * * *').at(-1).callback(), close: () => hooks.onClose() };
+  return { fastify, tasks, intervals, values, row, alerts, reject: err => reject(err), calls: () => calls, resolve: result => resolve(result), sweep: () => tasks.find(task => task.expression === '* * * * *').callback(), daily: () => tasks.find(task => task.expression === '30 23 * * *').callback(), run: () => tasks.filter(task => !task.stopped && task.expression !== '* * * * *' && task.expression !== '5 0 * * *').at(-1).callback(), close: () => hooks.onClose() };
 }
 test('60-minute bot uses a valid hourly cron and prevents overlapping polls', async t => {
   const f = await fixture(t);
-  assert.equal(f.tasks[2].expression, '0 */1 * * *');
+  assert.equal(f.tasks.at(-1).expression, '0 */1 * * *');
   const first = f.run();
   await f.run();
   assert.equal(f.calls(), 1);
@@ -101,6 +101,34 @@ test('restart outside weekly window waits for the next scheduled run', async t =
   const f = await fixture(t, true); await f.fastify.scheduler.stopAll();
   await f.fastify.scheduler.startAll(); assert.equal(f.calls(), 0); assert.equal(f.intervals.size, 0);
 });
+test('daily check runs a weekly bot once without starting a burst', async t => {
+  const f = await fixture(t, true);
+  const running = f.daily();
+  while (!f.calls()) await new Promise(setImmediate);
+  f.resolve({ addedCount: 2, foundTarget: false }); await running;
+  assert.equal(f.calls(), 1); assert.equal(f.intervals.size, 0);
+  assert.equal((await f.fastify.scheduler.getStatus('youtube-1')).totalAdded, 2);
+});
+test('daily check skips interval bots', async t => {
+  const interval = await fixture(t);
+  await interval.daily(); assert.equal(interval.calls(), 0);
+});
+test('daily check skips a stopped weekly bot and one already polling', async t => {
+  const f = await fixture(t, true);
+  const burst = f.run(); f.resolve({ addedCount: 0, foundTarget: false }); await burst;
+  assert.equal(f.intervals.size, 1);
+  await f.daily(); assert.equal(f.calls(), 1);
+  await f.fastify.scheduler.stopBot('youtube-1');
+  await f.daily(); assert.equal(f.calls(), 1);
+});
+test('daily check failure enters the normal automatic recovery', async t => {
+  const f = await fixture(t, true);
+  const running = f.daily();
+  while (!f.calls()) await new Promise(setImmediate);
+  f.reject(Object.assign(new Error('HTTP 503'), { status: 503 })); await running;
+  const status = await f.fastify.scheduler.getStatus('youtube-1');
+  assert.equal(status.status, 'recovering'); assert.equal(f.row.enabled, 1); assert.equal(f.alerts.length, 0);
+});
 test('zero-addition recovery clears the error and previous addition count', async t => {
   const f = await fixture(t); let running = f.run();
   f.resolve({ addedCount: 3 }); await running;
@@ -140,7 +168,7 @@ test('Redis outage preserves successful sync, restores local status, and stops a
  const f=await fixture(t);const originalGet=f.fastify.redis.get,originalSet=f.fastify.redis.set;
  f.fastify.redis.get=async()=>{throw Error('Redis down');};f.fastify.redis.set=async()=>{throw Error('Redis down');};
  const work=f.run();f.resolve({addedCount:2});await work;let status=await f.fastify.scheduler.getStatus('youtube-1');assert.equal(status.consecutiveErrors,0);assert.equal(status.totalAdded,2);
- await f.fastify.scheduler.stopAll();assert.ok(f.tasks.slice(2).every(x=>x.stopped));
+ await f.fastify.scheduler.stopAll();const botTasks=f.tasks.filter(x=>!['* * * * *','5 0 * * *','30 23 * * *'].includes(x.expression));assert.equal(botTasks.length,1);assert.ok(botTasks.every(x=>x.stopped));
  f.fastify.redis.get=originalGet;f.fastify.redis.set=originalSet;status=await f.fastify.scheduler.getStatus('youtube-1');assert.equal(status.status,'stopped');assert.equal(JSON.parse(f.values.get('bot:status:youtube-1')).totalAdded,2);
 });
 test('malformed Redis state does not prevent stop or next run', async t=>{
