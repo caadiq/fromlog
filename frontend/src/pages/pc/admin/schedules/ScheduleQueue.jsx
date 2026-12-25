@@ -1,4 +1,5 @@
 import BroadcasterPresets from '@/components/pc/admin/schedule/BroadcasterPresets';
+import QueueYoutubeChannel from '@/components/pc/admin/schedule/QueueYoutubeChannel';
 import QueueVarietyThumbnail from '@/components/pc/admin/schedule/QueueVarietyThumbnail';
 import useAdminModal from '@/hooks/common/useAdminModal';
 import { useDialogBackClose } from '@/hooks/common';
@@ -142,6 +143,7 @@ function ScheduleQueue() {
         broadcaster: (editing.broadcaster || '').trim(),
         subtype: editing.subtype,
         schoolName: (editing.schoolName || '').trim(),
+        channel: editing.category === '유튜브' ? editing.channel || null : null,
         postUrls,
       };
       const formData = new FormData();
@@ -373,6 +375,10 @@ function ScheduleQueue() {
                     </div>
                   </div>
                 </div>
+
+                {editing.category === '유튜브' && (
+                  <QueueYoutubeChannel key={editing.id} labelClassName={F.label} value={editing.channel} onChange={(channel) => setEditing((p) => ({ ...p, channel }))} />
+                )}
 
                 {/* 방송사·내용 (예능) */}
                 {editing.category === '예능' && (

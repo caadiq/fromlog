@@ -30,6 +30,17 @@ async function lockLinkedSchedule(conn, row) {
   return schedule;
 }
 
+/** 유튜브 예정 일정의 채널(선택). 없으면 null, 형식이 잘못되면 400 */
+function parseChannel(channel) {
+  if (!channel) return null;
+  const id = typeof channel.id === 'string' ? channel.id.trim() : '';
+  const name = typeof channel.name === 'string' ? channel.name.trim() : '';
+  if (!/^UC[\w-]{22}$/.test(id) || !name || name.length > 100) {
+    throw requestError(400, '유튜브 채널 정보가 올바르지 않습니다. 채널을 다시 선택해주세요.');
+  }
+  return { id, name };
+}
+
 /** multipart에서 payload(JSON) + poster 파일들 추출 */
 async function parseMultipartForm(request) {
   const parts = request.parts();
@@ -101,9 +112,26 @@ export default async function pendingRoutes(fastify) {
     return { count: n };
   });
 
+  /** GET /admin/pending/youtube-channels — 채널 선택용 목록 (일정에 나온 채널 + 봇 채널, 최근 순) */
+  fastify.get('/youtube-channels', { preHandler: [fastify.authenticate] }, async () => {
+    const [rows] = await db.query(
+      `SELECT channel_id, MAX(channel_name) AS channel_name, MAX(last_date) AS last_date FROM (
+         SELECT sy.channel_id, sy.channel_name, s.date AS last_date
+           FROM schedule_youtube sy JOIN schedules s ON s.id = sy.schedule_id
+         UNION ALL
+         SELECT channel_id, channel_name, NULL FROM bot_youtube
+       ) c
+       WHERE channel_id IS NOT NULL AND channel_name IS NOT NULL
+       GROUP BY channel_id
+       ORDER BY last_date DESC, channel_name`
+    );
+    return { channels: rows.map((r) => ({ id: r.channel_id, name: r.channel_name.trim() })) };
+  });
+
   /**
    * POST /admin/pending/:id/register — 검토 후 등록 (multipart: payload + poster 파일들)
-   * payload: { category, title, date, time?, description?, venue?, venueName?, postUrls?, broadcaster?, replayUrl?, subtype?, schoolName? }
+   * payload: { category, title, date, time?, description?, venue?, venueName?, postUrls?, broadcaster?, replayUrl?, subtype?, schoolName?, channel? }
+   * - channel: 유튜브 전용 { id, name }. 없으면 채널 없이 만들고 영상이 올라올 때 채운다
    * - venue: 장소 검색으로 고른 객체(좌표 포함). 없고 venueName만 있으면 서버가 지오코딩
    */
   fastify.post('/:id/register', { preHandler: [fastify.authenticate] }, async (request, reply) => {
@@ -140,6 +168,8 @@ export default async function pendingRoutes(fastify) {
       return reply.code(400).send({ error: '예능은 방송사/플랫폼이 필요합니다.' });
     }
 
+    const channel = !rows[0].created_schedule_id && category === '유튜브' ? parseChannel(b.channel) : null;
+
     // Persist the schedule and its queue link together before any poster I/O.
     const registration = await withTransaction(db, async conn => {
       const row = await lockQueue(conn, id);
@@ -150,7 +180,7 @@ export default async function pendingRoutes(fastify) {
       if (row.status !== 'pending') throw requestError(409, '이미 처리된 항목입니다.');
       let scheduleId;
       if (category === '유튜브') {
-        scheduleId = await insertTempYoutubeSchedule(conn, { title, date, time });
+        scheduleId = await insertTempYoutubeSchedule(conn, { title, date, time, channel });
       } else if (category === '예능') {
         scheduleId = await insertVarietySchedule(conn, {
           title, date, time, broadcaster: b.broadcaster, description, replayUrl: b.replayUrl || null,

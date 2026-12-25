@@ -26,6 +26,7 @@ before(async () => {
     `CREATE TABLE IF NOT EXISTS schedule_event (schedule_id INT PRIMARY KEY, subtype VARCHAR(30) NOT NULL, school_name VARCHAR(100), description TEXT, venue_id INT, post_urls JSON, poster_image_ids JSON, FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS schedule_variety (schedule_id INT PRIMARY KEY, broadcaster VARCHAR(100) NOT NULL, thumbnail_id INT, description TEXT, replay_url VARCHAR(500), FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS schedule_youtube (id INT AUTO_INCREMENT PRIMARY KEY, schedule_id INT NOT NULL UNIQUE, video_id VARCHAR(20) UNIQUE, video_type ENUM('video','shorts') NOT NULL DEFAULT 'video', channel_id VARCHAR(30), channel_name VARCHAR(100), FOREIGN KEY (schedule_id) REFERENCES schedules(id) ON DELETE CASCADE) ENGINE=InnoDB`,
+    `CREATE TABLE IF NOT EXISTS bot_youtube (id INT AUTO_INCREMENT PRIMARY KEY, channel_id VARCHAR(30), channel_name VARCHAR(100)) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS images (id INT AUTO_INCREMENT PRIMARY KEY, original_url VARCHAR(500) NOT NULL, medium_url VARCHAR(500), thumb_url VARCHAR(500)) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS bot_pending_schedules (id INT PRIMARY KEY, source VARCHAR(20) DEFAULT 'dc', source_ref VARCHAR(100), category_name VARCHAR(30) NOT NULL, title VARCHAR(500) NOT NULL, date DATE, time TIME, members JSON, venue_name VARCHAR(200), description TEXT, dup_hint VARCHAR(255), stale_at TIMESTAMP NULL, status ENUM('pending','registered','dismissed') NOT NULL DEFAULT 'pending', created_schedule_id INT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, resolved_at TIMESTAMP NULL) ENGINE=InnoDB`,
     `CREATE TABLE IF NOT EXISTS logs (id INT AUTO_INCREMENT PRIMARY KEY, actor VARCHAR(100), action VARCHAR(100), category VARCHAR(100), target_type VARCHAR(100), target_id INT, summary TEXT, details JSON) ENGINE=InnoDB`,
@@ -52,7 +53,7 @@ before(async () => {
 beforeEach(async () => {
   uploads = []; failUpload = false; failSearch = false;
   for (const trigger of ['fail_link', 'fail_completion']) await db.query(`DROP TRIGGER IF EXISTS ${trigger}`);
-  for (const table of ['bot_pending_schedules', 'schedules', 'images', 'event_venues', 'logs']) await db.query(`DELETE FROM ${table}`);
+  for (const table of ['bot_pending_schedules', 'schedules', 'images', 'event_venues', 'logs', 'bot_youtube']) await db.query(`DELETE FROM ${table}`);
   await db.query("INSERT INTO bot_pending_schedules (id, category_name, title, date) VALUES (1, '기타', '큐 등록 테스트', '2026-09-06')");
 });
 after(async () => { S3Client.prototype.send = originalSend; await api?.close(); await db.end(); });
@@ -185,6 +186,38 @@ for (const category of ['유튜브', '예능']) {
     }
   });
 }
+
+const CHANNEL = { id: 'UCZtZ5sSwW1Vd2pUWGnwuygw', name: 'N의 망상' };
+test('유튜브: the selected channel is saved and stays optional', async () => {
+  const response = await register({ category: '유튜브', title: 'N의 망상 EP.2', channel: CHANNEL });
+  await expectOneSchedule(response);
+  const [[saved]] = await db.query('SELECT channel_id, channel_name, video_id FROM schedule_youtube');
+  assert.deepEqual({ ...saved }, { channel_id: CHANNEL.id, channel_name: CHANNEL.name, video_id: null });
+});
+
+test('유튜브: without a channel the columns stay empty, and other categories ignore it', async () => {
+  await expectOneSchedule(await register({ category: '유튜브', channel: null }));
+  const [[saved]] = await db.query('SELECT channel_id, channel_name FROM schedule_youtube');
+  assert.deepEqual({ ...saved }, { channel_id: null, channel_name: null });
+  await db.query("INSERT INTO bot_pending_schedules (id, category_name, title, date) VALUES (2, '기타', '기타 일정', '2026-09-06')");
+  assert.equal((await register({ channel: { id: 'bad' } }, [], 2)).statusCode, 201);
+});
+
+test('유튜브: a malformed channel creates no schedule', async () => {
+  for (const channel of [{ id: '@handle', name: 'x' }, { id: CHANNEL.id, name: ' ' }, { id: CHANNEL.id }, 'text']) {
+    assert.equal((await register({ category: '유튜브', channel })).statusCode, 400);
+  }
+  assert.equal(await count('schedules'), 0);
+  assert.equal((await queue()).status, 'pending');
+});
+
+test('youtube channel list merges schedules and bots without duplicates', async () => {
+  await register({ category: '유튜브', channel: CHANNEL });
+  await db.query('INSERT INTO bot_youtube (channel_id, channel_name) VALUES (?, ?), (?, ?)', [CHANNEL.id, CHANNEL.name, 'UCXbRURMKT3H_w8dT-DWLIxA', 'fromis_9']);
+  const response = await api.inject({ method: 'GET', url: '/youtube-channels' });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json().channels, [CHANNEL, { id: 'UCXbRURMKT3H_w8dT-DWLIxA', name: 'fromis_9' }]);
+});
 
 test('invalid input or a missing queue item creates no schedule', async () => {
   assert.equal((await register({ title: '' })).statusCode, 400);

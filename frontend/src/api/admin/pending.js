@@ -8,6 +8,11 @@ export async function getPending() {
   return fetchAuthApi('/admin/pending');
 }
 
+/** 유튜브 채널 선택 목록 */
+export async function getQueueChannels() {
+  return fetchAuthApi('/admin/pending/youtube-channels');
+}
+
 /** 대기 건수 (배지용) */
 export async function getPendingCount() {
   return fetchAuthApi('/admin/pending/count');

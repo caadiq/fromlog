@@ -1,4 +1,5 @@
 import BroadcasterPresets from '@/components/pc/admin/schedule/BroadcasterPresets';
+import QueueYoutubeChannel from '@/components/pc/admin/schedule/QueueYoutubeChannel';
 import QueueVarietyThumbnail from '@/components/pc/admin/schedule/QueueVarietyThumbnail';
 import AnimatedDialog from './AnimatedDialog';
 import { useEffect, useRef, useState } from 'react';
@@ -36,7 +37,7 @@ export default function QueueReview({ item, onClose, onSuccess, onFailure, onBus
   useDialogBackClose(Boolean(item), close);
   useEffect(() => {
     if (!item) return;
-    setForm({ ...item, title: item.title || '', date: item.date || '', time: item.time || '', description: item.description || '', schoolName: schoolName(item.title), subtype: schoolName(item.title) ? 'university' : 'general', broadcaster: '', venue: item.venueName ? { name: item.venueName } : null });
+    setForm({ ...item, title: item.title || '', date: item.date || '', time: item.time || '', description: item.description || '', schoolName: schoolName(item.title), subtype: schoolName(item.title) ? 'university' : 'general', broadcaster: '', channel: null, venue: item.venueName ? { name: item.venueName } : null });
     setPosters([]); setLinks([]); setUrl(''); setError(''); setLocationOpen(false);
     dialog.current?.querySelector('[data-review-scroll]')?.scrollTo(0, 0);
   }, [item?.id]);
@@ -69,6 +70,7 @@ export default function QueueReview({ item, onClose, onSuccess, onFailure, onBus
       category: form.category, title: form.title.trim(), date: form.date, time: form.time || null,
       description: form.category === '유튜브' ? '' : form.description.trim(),
       broadcaster: form.category === '예능' ? form.broadcaster.trim() : '',
+      channel: form.category === '유튜브' ? form.channel || null : null,
       subtype: form.subtype, schoolName: form.schoolName.trim(),
       venue: detail && Number.isFinite(form.venue?.lat) ? form.venue : null,
       venueName: detail && !Number.isFinite(form.venue?.lat) ? form.venue?.name || '' : '',
@@ -107,6 +109,7 @@ export default function QueueReview({ item, onClose, onSuccess, onFailure, onBus
             <div><label htmlFor="review-title" className="block text-sm font-bold">일정 제목 *</label><div className="mt-2 flex items-start gap-2"><input id="review-title" value={form.title || ''} onChange={event => update('title', event.target.value)} className={`${inputClass.replace('mt-2 ', '')} min-w-0 flex-1`} />{form.category === '행사' && <InstagramTitleButton iconOnly sourceUrls={[...links, url]} disabled={saving || linked} onApply={title => update('title', title)} />}</div></div>
             <div className="queue-review-date"><span className="mb-2 block text-sm font-bold">날짜 *</span><DatePicker inline onOpen={revealPicker} value={form.date || ''} onChange={value => update('date', value)} /></div>
             <div><div className="mb-2 flex items-center justify-between"><span className="text-sm font-bold">시간</span>{form.time && <button type="button" onClick={() => update('time', '')} className="min-h-11 px-2 text-sm text-mute">시간 미정으로 변경</button>}</div><TimePicker inline onOpen={revealPicker} value={form.time || ''} placeholder="시간 미정" onChange={value => update('time', value)} /></div>
+            {form.category === '유튜브' && <QueueYoutubeChannel key={form.id} value={form.channel} onChange={channel => update('channel', channel)} />}
             {form.category === '행사' && <>
               <div><span className="mb-2 block text-sm font-bold">행사 유형</span><CustomSelect value={form.subtype || 'general'} onChange={value => update('subtype', value)} options={[{ value: 'university', label: '대학 축제' }, { value: 'general', label: '일반 행사' }]} /></div>
               {form.subtype === 'university' && <label className="block text-sm font-bold">학교 *<input value={form.schoolName || ''} onChange={event => update('schoolName', event.target.value)} className={inputClass} /></label>}

@@ -88,7 +88,7 @@ export async function promoteTempSchedule(db, video) {
       'UPDATE schedules SET title = ?, date = ?, time = ?, is_temp = 0 WHERE id = ?',
       [video.title, video.date, video.time, match.id]
     );
-    // 큐에서 만든 예정 일정은 채널이 비어 있으므로 여기서 함께 채운다
+    // 큐에서 만든 예정 일정은 채널이 비어 있을 수 있으므로 여기서 함께 채운다
     await conn.query(
       'UPDATE schedule_youtube SET video_id = ?, video_type = ?, channel_id = ?, channel_name = ? WHERE schedule_id = ?',
       [video.videoId, video.videoType, video.channelId ?? null, video.channelName ?? null, match.id]
@@ -102,28 +102,29 @@ export async function promoteTempSchedule(db, video) {
 /**
  * 예정 유튜브 일정 생성 (수집 큐에서 등록할 때 쓴다).
  *
- * 영상이 아직 없으므로 video_id·채널은 비워둔다. 나중에 영상이 올라오면
+ * 영상이 아직 없으므로 video_id는 비워둔다. 채널은 알 때만 넣는다 — 넣으면 그 채널의
+ * 영상만 이 일정을 채울 수 있다. 나중에 영상이 올라오면
  * [promoteTempSchedule]이 제목으로 찾아 채운다.
  *
  * @returns {Promise<number>} 만들어진 schedule_id
  */
-export async function createTempYoutubeSchedule(db, meilisearch, { title, date, time }, redis = null) {
-  const scheduleId = await withTransaction(db, conn => insertTempYoutubeSchedule(conn, { title, date, time }));
+export async function createTempYoutubeSchedule(db, meilisearch, { title, date, time, channel }, redis = null) {
+  const scheduleId = await withTransaction(db, conn => insertTempYoutubeSchedule(conn, { title, date, time, channel }));
 
   await syncScheduleById(meilisearch, db, scheduleId, redis);
   return scheduleId;
 }
 
 // The caller owns the transaction and synchronizes search after committing.
-export async function insertTempYoutubeSchedule(conn, { title, date, time }) {
+export async function insertTempYoutubeSchedule(conn, { title, date, time, channel = null }) {
   const [result] = await conn.query(
     'INSERT INTO schedules (category_id, title, date, time, is_temp) VALUES (?, ?, ?, ?, 1)',
     [CATEGORY_IDS.YOUTUBE, title, date, time || null]
   );
   const sid = result.insertId;
   await conn.query(
-    'INSERT INTO schedule_youtube (schedule_id, video_id, video_type) VALUES (?, NULL, ?)',
-    [sid, 'video']
+    'INSERT INTO schedule_youtube (schedule_id, video_id, video_type, channel_id, channel_name) VALUES (?, NULL, ?, ?, ?)',
+    [sid, 'video', channel?.id ?? null, channel?.name ?? null]
   );
   return sid;
 }
