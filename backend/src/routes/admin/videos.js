@@ -162,7 +162,7 @@ export default async function videosAdminRoutes(fastify) {
 
       logActivity(db, {
         actor: 'admin', action: 'create', category: 'video',
-        targetType: 'video', targetId: videoId,
+        targetType: 'video', details: { videoId },
         summary: `영상 수동 등록: ${info.title}`,
       });
       return { success: true, videoId, category };
@@ -213,7 +213,7 @@ export default async function videosAdminRoutes(fastify) {
 
     logActivity(db, {
       actor: 'admin', action: 'update', category: 'video',
-      targetType: 'video', targetId: videoId,
+      targetType: 'video', details: { videoId },
       summary: `영상 수정: ${rows[0].title}`,
     });
     return { success: true };
@@ -243,7 +243,7 @@ export default async function videosAdminRoutes(fastify) {
     await db.query('DELETE FROM videos WHERE video_id = ?', [videoId]);
     logActivity(db, {
       actor: 'admin', action: 'delete', category: 'video',
-      targetType: 'video', targetId: videoId,
+      targetType: 'video', details: { videoId },
       summary: `영상 삭제: ${rows[0].title}`,
     });
     return { success: true };

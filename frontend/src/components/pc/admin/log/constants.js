@@ -12,6 +12,7 @@ export const CATEGORY_LABELS = {
   dict: '사전',
   concert: '콘서트',
   sync: '동기화',
+  video: '영상',
 };
 
 // 액션 뱃지 색상 (에디토리얼 플랫 톤)
