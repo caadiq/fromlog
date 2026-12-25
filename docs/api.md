@@ -496,7 +496,7 @@ YouTube 봇 추가
 
 **폴링 방식:**
 - `cron_interval` (분): 상시 폴링. `weekly_schedule_config`가 null이면 이 값 사용
-- `weekly_schedule_config`: 지정 요일/시각에만 집중 폴링. 값이 있으면 `cron_interval`은 무시(서버에서 null로 저장). 당일 게시된 일반 영상 저장 시 즉시 종료(stopOnFound — 백로그 영상은 종료 조건 아님), `durationMinutes` 초과 시에도 종료
+- `weekly_schedule_config`: 지정 요일/시각에만 집중 폴링. 값이 있으면 `cron_interval`은 무시(서버에서 null로 저장). 당일 게시된 일반 영상 저장 시 즉시 종료(stopOnFound — 백로그 영상은 종료 조건 아님), `durationMinutes` 초과 시에도 종료. 이와 별도로 매일 23:30 KST에 한 번 더 확인한다
 
 ### PUT /admin/youtube-bots/:id
 YouTube 봇 수정
@@ -983,10 +983,14 @@ DC봇이 적재한 신규 일정 후보(`bot_pending_schedules`)를 검토·등�
 ### GET /admin/pending/count
 대기 건수 (배지용). **응답:** `{ count }`
 
+### GET /admin/pending/youtube-channels
+유튜브 일정의 채널 선택 목록. 일정에 나온 채널과 유튜브 봇 채널을 합쳐 최근 일정 순으로 준다. **응답:** `{ channels: [{ id, name }] }`
+
 ### POST /admin/pending/:id/register
-검토 후 등록. **multipart 본문:** `payload` JSON `{ category, title, date, time?, venue?, venueName?, description?, postUrls?, broadcaster?, replayUrl? }` + 선택적인 포스터 파일들.
+검토 후 등록. **multipart 본문:** `payload` JSON `{ category, title, date, time?, venue?, venueName?, description?, postUrls?, broadcaster?, replayUrl?, channel? }` + 선택적인 포스터 파일들.
 - `기타` → `schedule_etc`, `행사` → `schedule_event`(general)로 생성. `venueName`은 카카오로 지오코딩
 - `유튜브` → **예정 일정**(`schedules.is_temp=1` + `schedule_youtube.video_id=NULL`)으로 생성.
+  `channel: { id, name }`은 선택이며 형식이 틀리면 400. 넣으면 그 채널의 영상만 이 일정을 채울 수 있다.
   영상이 아직 없으므로 장소·포스터·링크는 무시한다. 나중에 영상이 올라오면 봇이 제목으로 찾아 승격한다(아래)
 - `예능` → `schedule_variety`로 생성. `broadcaster` 필수(NOT NULL), `description`으로 출연 내용을 적는다.
   첨부 파일의 첫 이미지는 `thumbnail_id`로 저장한다(이미지 1장). 업로드 실패 후 재시도는 이미 생성된 일정을 사용한다. 장소·게시글 링크는 쓰지 않는다. PC·모바일 큐에서 기존 방송사 선택과 이미지 선택·미리보기·삭제를 제공한다.

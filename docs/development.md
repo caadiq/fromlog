@@ -300,7 +300,7 @@ AWS_REGION=...
 S3_BUCKET=...
 
 # YouTube API
-YOUTUBE_API_KEY=...
+GOOGLE_API_KEY=...   # YouTube Data API v3, 해외 장소 검색(Places API New)
 ```
 
 ---
@@ -535,7 +535,7 @@ DB 커밋 응답 유실 시 실제 커밋 여부가 불확실하므로 오류만
 실제 MariaDB/InnoDB와 Fastify multipart 라우트, 이미지 변환을 사용한다.
 S3·검색 인덱스 쓰기는 대역으로 처리하며 운영 DB와 네트워크는 사용하지 않는다.
 포스터 손상·S3 장애·링크 저장/완료 갱신 DB 오류, 동시 등록 3개, 등록/무시 경쟁,
-삭제된 일정, 4개 카테고리 생성, 기존 포스터/제목 보존과 공용 생성 함수 등 15개를 검증한다.
+삭제된 일정, 4개 카테고리 생성, 기존 포스터/제목 보존과 공용 생성 함수, 유튜브 채널 저장·검증·목록 등 23개를 검증한다.
 
 ```bash
 docker run -d --rm --name fromlog-pending-test-db --network none \
@@ -621,7 +621,7 @@ docker compose exec -T fromlog-backend npm run test:youtube
 - 새 영상 없을 때: activities.list **1 unit**만 소비 (평상시 대부분)
 - 새 영상 있을 때: 1 + (쇼츠 판별 배치 1) + 통과한 영상 수 units
 - **1분 간격 상시 봇 2채널 기준: ~2,880 units/일 (29%)** — 최적화 전 ~7,200 (72%)
-- weekly 모드 봇은 평상시 호출 없음
+- weekly 모드 봇은 본편 시간대와 매일 23:30 확인 외에는 호출 없음
 
 ### 폴링 모드 (bot_youtube)
 
@@ -640,7 +640,9 @@ docker compose exec -T fromlog-backend npm run test:youtube
   1. **당일(KST) 게시된 일반 영상** 저장 (stopOnFound) — 백로그(지난 날짜) 영상만
      추가된 경우에는 계속 폴링 (2026-07-08 워크돌 미등록 사고 재발 방지)
   2. `durationMinutes` 경과
-- 평상시에는 API 호출 없음 → 할당량 최소화
+- **일일 확인**: 매일 23:30 KST 별도 cron이 작동 중인 주간 봇을 한 번씩 동기화 —
+  본편 시간 사이에 올라온 쇼츠와 늦게 올라온 본편을 거둔다. 집중 폴링 중인 봇은 건너뛴다
+- 그 외에는 API 호출 없음 → 할당량 최소화
 - **임시(예정) 일정 deadline 정리**: 매일 00:05 KST 별도 cron이 전체 유튜브 봇의
   `checkScheduledDeadline`을 실행 — deadline 요일에 전날 임시 일정이 남아 있으면
   삭제 후 다음 주 예정 일정 생성 (weekly 봇은 sync가 주 1회뿐이라 sync 내부
@@ -741,6 +743,7 @@ docker exec fromlog-backend node scripts/reclassify-music.mjs --apply  # 반영
 ### 장소 관리
 - `event_venues` 테이블에 `name`/`address`/`road_address`/`lat`/`lng`/`kakao_id` 저장
 - 카카오맵 검색은 기존 `/api/admin/kakao/places` 엔드포인트 재사용 (콘서트와 동일)
+- 해외 장소는 `/api/admin/google/places`가 Places API (New)를 호출하고 기존 `results` 형식으로 변환한다. 요청 필드에 따라 요금이 달라지므로 화면에 쓰는 필드만 받는다
 - `kakao_id` 기준 upsert — 같은 장소가 여러 행사에서 쓰여도 row는 1개
 
 ### 포스터 업로드 경로
@@ -756,6 +759,8 @@ S3: `event/{scheduleId}/poster/{original|medium_800|thumb_400}/{파일명}`
 ## X 봇 / FxTwitter
 
 X 봇은 인증 없이 FxTwitter 공개 JSON API v2를 조회합니다. 최근 글은 계정별 설정 주기에 맞춰 `/2/profile/{handle}/statuses`에서 조회하며, 초기 전체 동기화는 응답의 다음 페이지 커서를 따라갑니다. 프로필 조회는 `/2/profile/{handle}`, 수동 등록과 과거 재게시 복구는 `/2/status/{id}`를 사용합니다.
+
+최근 글 조회가 404나 5xx로 실패하면 같은 주소에 `with_replies=1`을 붙인 답글 포함 타임라인을 즉시 한 번 더 조회합니다(`fetchTweets`). 이때 다른 계정에 남긴 답글은 제외하고 자기 글에 이어 쓴 스레드는 유지합니다. 429·타임아웃에는 추가 요청을 보내지 않습니다. 둘 다 실패하면 기본 타임라인 오류로 재시도 정책을 적용하고 우회 오류는 진단의 `causes`에 남깁니다. 초기 전체 동기화는 두 타임라인의 커서가 달라 우회를 사용하지 않습니다.
 
 일정은 원문 ID를 기준으로 중복을 검사합니다. 재게시 포함 옵션과 본문 키워드 필터를 적용하고 게시글 시각을 한국 시간으로 저장합니다. 재게시를 포함할 때는 FxTwitter에서 제공하는 원글 작성 시각을 사용합니다. 고정 여부 표시가 제공되지 않는 글은 일반 글과 같은 기준으로 처리합니다. 장애 진단에는 서비스명 `fxtwitter`와 요청 경로가 기록됩니다.
 
@@ -776,7 +781,7 @@ logActivity(db, {
   action: 'create',            // create, update, delete, upload, start, stop, sync_complete, error
   category: 'album',           // album, schedule, member, bot, category, dict, concert, sync
   targetType: 'album',         // 대상 타입 (optional)
-  targetId: 12,                // 대상 DB ID (optional)
+  targetId: 12,                // 대상 DB ID, 정수만 (optional). 유튜브 영상 ID 같은 문자열은 details에 넣는다
   summary: '앨범 생성: 제목',   // 한 줄 요약
   details: { key: 'value' },   // 추가 정보 JSON (optional)
 });

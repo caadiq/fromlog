@@ -4,11 +4,18 @@
 
 프롬로그는 프로미스나인의 일정·영상·앨범·멤버 자료를 제공하는 팬 아카이브다. 유지보수 대상은 PC·모바일 웹, 관리자, Android 앱, 수집 봇, 검색과 운영 데이터다. 설명과 작업 보고는 한국어로 한다. 아래 시각은 한국시간이며 해외 공연은 현지 시각으로 기록한다.
 
+**2026-12-17 09:19 KST 갱신:** 아래 X 수집 공백과 일정 4312 항목은 처리했다.
+
+- 누락 게시글 10건(일정 4330~4333, 4335, 4337, 4338, 4340~4342)과 링크 영상 3건(4334, 4336, 4339)을 등록했다. 두 계정 모두 12/8까지 대조했고 다른 누락은 없었다.
+- 예정 일정 4312는 실제 영상 4334와 중복이라 삭제하고 큐 208을 4334에 연결했다. 예고 제목이 영상 제목에 포함되지 않아 자동 전환되지 않았다.
+- FxTwitter 기본 타임라인 장애는 계속되고 있다([이슈 #2850](https://github.com/FxEmbed/FxEmbed/issues/2850)). 답글 포함 타임라인 우회를 운영에 반영했고 `x-1`은 09:08, `x-3`은 09:13에 수집을 재개했다. 우회도 가끔 실패한다(09:17·09:18 `x-1`).
+- 장애 중 12/15 12:48 이후의 재시도는 모두 5분 주기의 같은 분에 실행됐다. 장애가 잦으면 재시도 간격 분산과 X 공식 API를 검토한다.
+
 ## 1. 다음 작업을 시작할 때
 
 1. 사용자가 요청한 작업 범위와 현재 변경 파일을 먼저 확인한다. 이 문서에 적은 미결 항목은 조사 기록이다. 운영 데이터 등록·삭제, 배포와 푸시는 해당 작업 요청에 맞춰 진행한다.
 2. **우선 점검할 문제는 X 수집 공백이다.** 12/16 23:53에 두 봇 모두 복구 대기였고, 23:54에 직접 조회한 게시글 10건이 DB에 없었다. 자동 재시도가 성공하면 이 숫자가 바뀐다. 아래 원문 ID를 먼저 대조한다.
-3. 관리자 큐는 대기 9건이다. 원문에서 사라진 2건과 날짜가 없는 4건이 있고 서로 겹치는 항목도 있다. 큐의 제목·카테고리·일시는 검토 전 추출값이다.
+3. 관리자 큐는 12/25 처리 후 대기 2건이다. 「스위치 룸」(233)은 OTT 공개 플랫폼·날짜, 「카드 한 장에…」 3회 1/1(235)는 이채영 출연 회차가 확인되면 등록한다. [12/25 처리 기록](data-updates/2026-12-25-queue-cleanup.md)
 4. 12/16 18:00 송하영 ‘N의 망상’ 일정 4312는 점검 당시 `is_temp=1`이었다. X 게시글과 실제 영상의 연결을 확인한 뒤 기존 예정 일정이 실제 영상으로 전환됐는지 살핀다.
 
 ```bash
@@ -96,7 +103,7 @@ JS
 
 ## 3. 관리자 일정 큐
 
-12/16 조회 당시 9건 모두 `created_schedule_id`가 비어 있었다. `stale_at`은 최근 원문에서 사라진 시각이다. 기존 문서의 210번은 이번 조회에 없으며 같은 내용은 215번에 있다. 아래 기준은 이전 조사와 큐의 변경 내역을 합친 것으로, 새 방송 편성·공연 공지를 별도로 재검증해야 한다.
+아래 표는 12/16 기준 과거 기록이며 현재 상태는 [12/25 처리 기록](data-updates/2026-12-25-queue-cleanup.md)을 본다. 12/16 조회 당시 9건 모두 `created_schedule_id`가 비어 있었다. `stale_at`은 최근 원문에서 사라진 시각이다. 기존 문서의 210번은 이번 조회에 없으며 같은 내용은 215번에 있다. 아래 기준은 이전 조사와 큐의 변경 내역을 합친 것으로, 새 방송 편성·공연 공지를 별도로 재검증해야 한다.
 
 | 큐 ID | 수집된 내용 | 다음 확인 사항 |
 | --- | --- | --- |
@@ -162,7 +169,7 @@ JS
 | 모바일 관리자 | `frontend/src/pages/mobile/admin/`, `frontend/src/stores/useAdminScheduleFilterStore.js` | Schedules, ScheduleCreate/Edit, Queue/QueueReview, Bots, BotAddMenu가 진입점이다. 키보드, 닫기·기기 뒤로가기, 스크롤 잠금, 추가 버튼 전환과 긴 날짜를 점검한다. |
 | 공개 일정 | `frontend/src/pages/pc/public/schedule/`, `frontend/src/pages/mobile/schedule/`, `frontend/src/hooks/common/useScheduleSearchNavigation.js` | 검색 결과 → 상세 → 결과 → 빈 검색창 순서, 선택일·필터·목록 위치 복원을 확인한다. 긴 목록은 내부 스크롤, 저높이 화면은 실제 잘림 여부를 확인한다. |
 | 미디어 | `backend/src/services/{schedulePosters,instagramPosters}.js`, `frontend/src/components/pc/admin/schedule/ExistingSchedulePosters.jsx` | 일반 추가·수정과 큐에서 모두 확인한다. 이전 회차의 포스터 재사용, Instagram 원문에서 제목 반영, 미리보기와 취소를 점검한다. |
-| 개인용 앱 | `app/lib/main.dart`, `app/lib/views/{schedule,video}/`, `app/lib/update/`, [앱 검증](validation/10-app.md) | `pubspec.yaml` 기준 2.0.0+139. 설치본은 별도 확인한다. 플레이어 한국어, 일반 화면 세로 고정, 재생 직후 전체화면 전환과 복귀, Android 뒤로가기를 실기기에서 확인한다. |
+| 개인용 앱 | `app/lib/main.dart`, `app/lib/views/{schedule,video}/`, `app/lib/update/`, [앱 검증](validation/10-app.md) | `pubspec.yaml` 기준 2.0.0+140. 설치본은 별도 확인한다. 플레이어 한국어, 일반 화면 세로 고정, 재생 직후 전체화면 전환과 복귀, Android 뒤로가기를 실기기에서 확인한다. |
 
 ### 봇 이상 징후를 해석하는 기준
 
@@ -202,5 +209,6 @@ OPS_AUDIT_DB=1 JWT_SECRET=test node --test \
 
 - 작업 전 `git fetch origin`, `git status -sb`, `git log --oneline --left-right origin/main...HEAD`로 차이를 확인한다. 기존 작업을 보존하고 변경한 파일을 명시적으로 스테이징한다.
 - `.codex-attachments/`에는 개인 화면 캡처가 있다. `.env`, Firebase 인증 파일, `app/lib/core/secrets.dart`, 백업, 세션과 토큰 값은 Git·로그·문서에서 제외한다. 이 서버의 `CLAUDE.md`는 `.gitignore`에 등록돼 있다.
+- fromlog의 구글 기능(YouTube, 장소 검색, 관리자 로그인, 앱 푸시)은 GCP 프로젝트 `fromlog` 하나를 쓴다. 일정 봇의 Gemini 키만 `Gemini Free` 소속이므로 그 프로젝트를 지우지 않는다. [이전 기록](gcp-migration.md)
 - `git diff --cached --check`와 스테이징한 목록을 확인하고, 푸시 후 `git rev-parse HEAD`와 `git ls-remote origin refs/heads/main`을 비교한다. 보고에는 구현·테스트·운영 반영·Git 반영·남은 확인 사항을 구분해 적는다.
 - 검증 기록의 ‘완료’는 해당 날짜 기준이다. 운영 DB와 봇 상태가 달라졌다면 이 문서의 첫 부분에 확인 시각, 근거, 다음 작업을 갱신한다.
