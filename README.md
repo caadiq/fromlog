@@ -279,7 +279,7 @@ RUSTFS_BUCKET=...
 RUSTFS_PUBLIC_URL=...
 
 # 외부 API
-GOOGLE_API_KEY=...   # YouTube Data API
+GOOGLE_API_KEY=...   # YouTube Data API, 해외 장소 검색(Places API New)
 GEMINI_API_KEY=...   # 일정 수집 봇(게시글 정형화)
 GOOGLE_OAUTH_CLIENT_ID=...  # 관리자 구글 로그인 (선택)
 ADMIN_GOOGLE_EMAILS=...    # 로그인 허용 구글 계정, 쉼표로 구분

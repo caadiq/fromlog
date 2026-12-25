@@ -3,11 +3,15 @@ import { badRequest, serverError } from '../../utils/error.js';
 
 const KAKAO_REST_KEY = process.env.KAKAO_REST_KEY;
 const GOOGLE_API_KEY = config.google.apiKey;
+const GOOGLE_TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
+// 요청 필드에 따라 요금 등급이 올라가므로 화면에 쓰는 것만 받는다
+const GOOGLE_FIELD_MASK =
+  'places.id,places.displayName,places.formattedAddress,places.location,places.types';
 
 /**
  * 장소 검색 관리자 라우트
  * - 국내: 카카오맵 API
- * - 해외: 구글 Places API
+ * - 해외: 구글 Places API (New)
  */
 export default async function placesRoutes(fastify) {
   /**
@@ -53,7 +57,7 @@ export default async function placesRoutes(fastify) {
 
   /**
    * GET /api/admin/google/places
-   * 구글 Places API 장소 검색 (해외)
+   * 구글 Places API (New) 장소 검색 (해외)
    */
   fastify.get('/google/places', {
     preHandler: [fastify.authenticate],
@@ -69,10 +73,15 @@ export default async function placesRoutes(fastify) {
     }
 
     try {
-      // Places API (New) - Text Search
-      const response = await fetch(
-        `https://maps.googleapis.com/maps/api/place/textsearch/json?query=${encodeURIComponent(query)}&key=${GOOGLE_API_KEY}`
-      );
+      const response = await fetch(GOOGLE_TEXT_SEARCH_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': GOOGLE_API_KEY,
+          'X-Goog-FieldMask': GOOGLE_FIELD_MASK,
+        },
+        body: JSON.stringify({ textQuery: query.trim() }),
+      });
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -80,14 +89,21 @@ export default async function placesRoutes(fastify) {
         return serverError(reply, 'Google API 호출 실패');
       }
 
-      const data = await response.json();
+      // 결과가 없으면 places 필드 자체가 빠진다
+      const { places = [] } = await response.json();
 
-      if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
-        fastify.log.error(`Google Places API 상태: ${data.status} - ${data.error_message || ''}`);
-        return serverError(reply, `Google API 오류: ${data.status}`);
-      }
-
-      return data;
+      // 관리자 화면이 쓰는 기존 응답 형식 유지
+      return {
+        results: places.map((place) => ({
+          place_id: place.id,
+          name: place.displayName?.text || '',
+          formatted_address: place.formattedAddress || '',
+          geometry: {
+            location: { lat: place.location?.latitude, lng: place.location?.longitude },
+          },
+          types: place.types || [],
+        })),
+      };
     } catch (err) {
       fastify.log.error(`구글 장소 검색 오류: ${err.message}`);
       return serverError(reply, err.message);
