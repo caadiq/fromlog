@@ -27,14 +27,14 @@ test('all privileged routes reject unauthenticated requests before handler side 
   });
   await app.register(routes, { prefix: '/api' });
   await app.ready();
-  const exceptions = new Set(['/api/admin/nitter/session']);
+  const exceptions = new Set();
   for (const route of inventory.filter(r => r.url.startsWith('/api/admin/'))) {
     assert.ok(route.protected || exceptions.has(route.url), `${route.method} ${route.url} has no administrator guard`);
   }
   const publicMutations = new Set([
     'POST /api/auth/login', 'POST /api/auth/google',
     'POST /api/schedules/suggestions/save', 'POST /api/push/register', 'DELETE /api/push/register',
-    'POST /api/push/ops-alert', 'PUT /api/admin/nitter/session',
+    'POST /api/push/ops-alert',
   ]);
   for (const r of inventory.filter(r => !r.protected && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(r.method))) {
     assert.ok(publicMutations.has(`${r.method} ${r.url}`), `Mutation without explicit access policy: ${r.method} ${r.url}`);
@@ -51,7 +51,6 @@ test('all privileged routes reject unauthenticated requests before handler side 
       }
     }
   }
-  assert.equal((await app.inject('/api/admin/nitter/session')).statusCode, 401);
   assert.equal((await app.inject({ method: 'POST', url: '/api/push/ops-alert', payload: { title: 'isolated', body: 'not sent' } })).statusCode, 401);
   console.log(`Verified ${protectedRoutes.length} privileged routes, plus separate-key endpoints (no external writes)`);
 });
