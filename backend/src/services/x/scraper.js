@@ -78,7 +78,7 @@ function tweetFrom(status) {
     throw new Error('FxTwitter 게시글 응답이 올바르지 않습니다.');
   }
   const profile = profileFrom(status.author);
-  // Nitter included attachments inside the quoted post as well as the post itself.
+  // 인용한 글의 첨부도 본문 첨부와 함께 담는다.
   const attachments = [status.media, status.quote?.media].filter(Boolean);
   const images = attachments.flatMap(media => (media.photos || []).map(photo => photo.url));
   const thumbnails = attachments.flatMap(media => (media.videos || []).map(video => video.thumbnail_url));

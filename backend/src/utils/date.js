@@ -70,14 +70,3 @@ export function nextWeekday(targetDay, weeksAhead = 1, fromDate = new Date()) {
   daysUntil += (Math.max(1, weeksAhead) - 1) * 7;
   return base.add(daysUntil, 'day').format('YYYY-MM-DD');
 }
-
-/**
- * Nitter 날짜 문자열 파싱
- * 예: "Jan 15, 2026 · 10:30 PM UTC"
- */
-export function parseNitterDateTime(timeStr) {
-  if (!timeStr) return null;
-  const cleaned = timeStr.replace(' · ', ' ').replace(' UTC', '');
-  const date = new Date(cleaned + ' UTC');
-  return isNaN(date.getTime()) ? null : date;
-}

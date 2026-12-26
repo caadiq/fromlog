@@ -191,12 +191,11 @@ export default async function xRoutes(fastify) {
           [scheduleIds]
         );
       } else {
-        // content가 "RT @"로 시작하거나, image_urls가 NULL이면서 nitter 링크가 있는 일정
+        // content가 "RT @"로 시작하는 일정
         [rows] = await db.query(
           `SELECT sx.schedule_id, sx.post_id, sx.username, sx.content
            FROM schedule_x sx
            WHERE sx.content LIKE 'RT @%'
-              OR (sx.content LIKE '%nitter%t.co%')
               OR (sx.image_urls IS NULL AND sx.content LIKE 'RT @%')`
         );
       }
