@@ -79,6 +79,7 @@ services:
   fromlog-redis:
     image: redis:7-alpine
     container_name: fromlog-redis
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD가 .env에 필요}"]
     volumes:
       - ./redis_data:/data
     networks:

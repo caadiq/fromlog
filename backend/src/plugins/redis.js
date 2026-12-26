@@ -5,6 +5,7 @@ async function redisPlugin(fastify, opts) {
   const redis = new Redis({
     host: fastify.config.redis.host,
     port: fastify.config.redis.port,
+    password: fastify.config.redis.password,
     lazyConnect: true,
     connectTimeout: 3000,
     commandTimeout: 2000,
