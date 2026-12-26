@@ -216,8 +216,8 @@ fromlog/
 ### Docker (권장)
 
 ```bash
-docker compose up -d --build fromlog-backend fromlog-frontend meilisearch redis
-docker compose logs -f fromlog-frontend fromlog-backend
+docker compose up -d --build fromlog-backend fromlog-frontend-dev meilisearch redis
+docker compose logs -f fromlog-frontend-dev fromlog-backend
 ```
 
 > 개발 프런트는 Vite, 백엔드는 `node --watch`로 수정 사항을 반영합니다. MariaDB·RustFS와 외부 Docker 네트워크 `app`·`db`는 별도로 준비해야 합니다.
@@ -226,13 +226,13 @@ docker compose logs -f fromlog-frontend fromlog-backend
 
 | 도메인 | 컨테이너 | 내용 |
 | --- | --- | --- |
-| `fromlog.caadiq.co.kr` | `fromlog-frontend-prod` | `vite build` 결과물을 nginx로 정적 서빙 |
-| `dev.fromlog.caadiq.co.kr` | `fromlog-frontend` | Vite watch — 수정 즉시 반영 |
+| `fromlog.caadiq.co.kr` | `fromlog-frontend` | `vite build` 결과물을 nginx로 정적 서빙 |
+| `dev.fromlog.caadiq.co.kr` | `fromlog-frontend-dev` | Vite watch — 수정 즉시 반영 |
 
 프론트 수정은 dev 도메인에서 확인한 뒤, 아래 한 줄로 프로덕션에 반영합니다.
 
 ```bash
-docker compose up -d --build --no-deps fromlog-frontend-prod
+docker compose up -d --build --no-deps fromlog-frontend
 ```
 
 위 운영 프런트 배포 명령은 백엔드가 이미 실행 중인 환경 기준입니다. 백엔드는 dev/prod 공용이므로 소스 수정도 운영에 영향을 줍니다. 백엔드 실행 설정을 변경했다면 해당 서비스만 재생성하고 `/api/ready`가 200인지 확인합니다. 상세 절차와 롤백 주의사항은 [운영 안내](docs/operations.md)를 참고하세요.

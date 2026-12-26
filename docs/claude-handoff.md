@@ -184,8 +184,8 @@ JS
 
 | 대상 | 변경 반영 방식 | 검증 방법 |
 | --- | --- | --- |
-| 개발 웹 | `fromlog-frontend`가 `./frontend`를 마운트해 Vite로 제공 | 개발 도메인에서 PC·모바일 폭과 브라우저 콘솔, 네트워크 오류 확인 |
-| 운영 웹 | `fromlog-frontend-prod`가 Vite 빌드 결과를 nginx로 제공 | 운영 배포 요청 시 `docker compose up -d --build --no-deps fromlog-frontend-prod` 실행 후 운영 화면과 정적 파일 확인 |
+| 개발 웹 | `fromlog-frontend-dev`가 `./frontend`를 마운트해 Vite로 제공 | 개발 도메인에서 PC·모바일 폭과 브라우저 콘솔, 네트워크 오류 확인 |
+| 운영 웹 | `fromlog-frontend`가 Vite 빌드 결과를 nginx로 제공 | 운영 배포 요청 시 `docker compose up -d --build --no-deps fromlog-frontend` 실행 후 운영 화면과 정적 파일 확인 |
 | 공용 백엔드 | `./backend:/app` 마운트와 `node --watch` 사용. 실행 중인 소스 수정 시 운영 API와 봇이 재시작될 수 있다 | 먼저 별도 복사본에서 검증할 수 있다. 의존성·이미지·환경 변경으로 재생성이 필요하면 [운영 가이드](operations.md)의 대상 서비스만 적용하고 ready와 스케줄 재등록 확인 |
 | DB·저장소 | MariaDB, RustFS, Redis, Meilisearch의 데이터는 Git과 독립적으로 관리 | 데이터 변경 전 대상 ID와 원본을 남기고 작업 후 조회·검색·첨부를 재검증한다. 복원 절차는 [운영 가이드](operations.md) 참조 |
 | Android | Flutter 프로젝트와 APK 배포가 별도다. 웹 수정은 네이티브 화면에 자동 반영되지 않는다 | `app/`에서 `flutter analyze`, `flutter test` 후 실기기 검증. [웹·앱 반영 기록](validation/app-web-parity.md)에서 이전 점검 범위 확인 |
@@ -194,7 +194,7 @@ JS
 
 - 백엔드 스크립트는 [package.json](../backend/package.json)에 있다. 인증은 `npm run test:auth`, 봇은 `npm run test:bots`, 큐는 `npm run test:pending`, 추출·중복은 `npm run test:collection`, 검색은 `npm run test:data-search`를 `backend/` 기준으로 실행한다. 개별 테스트의 DB와 외부 요청 조건을 먼저 읽는다.
 - 12/16 아래 5개 파일을 외부 네트워크가 차단된 별도 MariaDB 11·Redis 7 환경에서 실행해 **50개 통과, 실패·건너뜀 0개**를 확인했다. `OPS_AUDIT_DB=1`은 격리한 loopback의 `ops_test` 전용이다. 테스트가 알림 테이블을 비우고 Redis 지연도 발생시키므로 운영 컨테이너와 운영 DB에서 실행하지 않는다. [격리 환경 구성](../backend/test/OPERATIONS.md)
-- 프론트엔드는 `docker exec fromlog-frontend npm run build`와 `frontend/test/` 하위의 해당 화면 검사를 선택한다. PC·모바일, 낮은 가로 화면, 빠른 연속 조작, 동작 줄이기 설정과 브라우저 뒤로가기를 포함한다. [전체 검증 진행표](site-validation-plan.md)에는 기존 검증 범위와 한계가 기록돼 있다.
+- 프론트엔드는 `docker exec fromlog-frontend-dev npm run build`와 `frontend/test/` 하위의 해당 화면 검사를 선택한다. PC·모바일, 낮은 가로 화면, 빠른 연속 조작, 동작 줄이기 설정과 브라우저 뒤로가기를 포함한다. [전체 검증 진행표](site-validation-plan.md)에는 기존 검증 범위와 한계가 기록돼 있다.
 
 격리 DB·Redis를 준비한 환경에서 이번 회귀 검사를 재현하는 명령은 다음과 같다.
 

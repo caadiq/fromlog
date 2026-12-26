@@ -63,8 +63,8 @@
 
 ```bash
 docker exec fromlog-backend npm run test:auth
-docker exec fromlog-frontend node --test test/proxy-forwarding.test.mjs
-docker exec fromlog-frontend npm run build
+docker exec fromlog-frontend-dev node --test test/proxy-forwarding.test.mjs
+docker exec fromlog-frontend-dev npm run build
 ```
 
 인증 테스트는 DB/Google 대역·테스트 서명키를 사용하며 운영 계정·콘텐츠에 쓰지 않는다.
@@ -72,7 +72,7 @@ docker exec fromlog-frontend npm run build
 
 ### 프록시 신뢰와 IP별 제한
 
-- `TRUSTED_PROXY_HOSTS`는 백엔드가 신뢰할 프록시 호스트의 쉼표 구분 목록이다. 기본값은 현재 Docker 구성의 `fromlog-frontend,fromlog-frontend-prod,caddy`다. 직접 연결만 사용하는 환경은 빈 문자열로 설정한다.
+- `TRUSTED_PROXY_HOSTS`는 백엔드가 신뢰할 프록시 호스트의 쉼표 구분 목록이다. 기본값은 현재 Docker 구성의 `fromlog-frontend-dev,fromlog-frontend,caddy`다. 직접 연결만 사용하는 환경은 빈 문자열로 설정한다.
 - 시작 시 DNS로 확인한 **개별 IP만** 신뢰하고 15초마다 갱신한다. 갱신 시 사라지거나 조회에 실패한 호스트의 이전 주소를 제거한다. 컨테이너 재생성 직후 다음 DNS 갱신 전까지는 접속자별 제한이 일시적으로 합쳐질 수 있다.
 - 전체 Docker 대역이나 임의 `X-Forwarded-For`를 신뢰하지 않는다. Caddy → nginx(운영)/Vite(개발) → 백엔드 경로를 사용한다. 외부 ingress를 바꾸면 신뢰 목록과 헤더 전달 정책을 함께 재검증한다.
 - nginx의 기존 `$proxy_add_x_forwarded_for`와 Vite의 `xfwd: true`가 각 홉의 실제 연결 주소를 추가한다. 프론트엔드에 직접 접속하며 위조한 헤더도 실제 연결 주소에서 신뢰가 끊긴다.
@@ -156,8 +156,8 @@ docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" \
 
 | 도메인 | 컨테이너 | 내용 |
 |--------|---------|------|
-| `fromlog.caadiq.co.kr` | `fromlog-frontend-prod` | **프로덕션** — `vite build` 결과물을 nginx 정적 서빙 |
-| `dev.fromlog.caadiq.co.kr` | `fromlog-frontend` | **개발** — Vite watch, 소스 수정 즉시 반영 (HMR) |
+| `fromlog.caadiq.co.kr` | `fromlog-frontend` | **프로덕션** — `vite build` 결과물을 nginx 정적 서빙 |
+| `dev.fromlog.caadiq.co.kr` | `fromlog-frontend-dev` | **개발** — Vite watch, 소스 수정 즉시 반영 (HMR) |
 
 두 컨테이너는 같은 `frontend/` 소스를 사용한다. dev는 마운트된 소스를 실시간으로,
 프로덕션은 **이미지 빌드 시점의 스냅샷**을 서빙한다.
@@ -165,7 +165,7 @@ docker compose run --rm --no-deps -T --user "$(id -u):$(id -g)" \
 ### 프로덕션 배포 (프론트엔드)
 dev에서 확인이 끝난 뒤 이 한 줄이면 반영된다:
 ```bash
-cd /docker/fromlog && docker compose up -d --build fromlog-frontend-prod
+cd /docker/fromlog && docker compose up -d --build fromlog-frontend
 ```
 - `frontend/Dockerfile.prod` — node 빌드 스테이지 → nginx 정적 서빙
 - `frontend/nginx.conf` — SPA 폴백, `/api`·`/docs` → 백엔드 프록시, `/assets` 장기 캐시
@@ -182,8 +182,8 @@ docker compose up -d --build
 ### 컨테이너 구성
 | 컨테이너 | 포트 | 설명 |
 |---------|------|------|
-| `fromlog-frontend` | 80 | Vite 개발 서버, HMR 지원 (dev.fromlog) |
-| `fromlog-frontend-prod` | 80 | nginx 프로덕션 서빙 (fromlog) |
+| `fromlog-frontend-dev` | 80 | Vite 개발 서버, HMR 지원 (dev.fromlog) |
+| `fromlog-frontend` | 80 | nginx 프로덕션 서빙 (fromlog) |
 | `fromlog-backend` | 80 | Fastify API, --watch 모드 |
 | `fromlog-meilisearch` | 7700 | 검색 엔진 |
 | `fromlog-redis` | 6379 | 캐시 |
@@ -199,7 +199,7 @@ docker compose logs -f
 docker compose logs -f fromlog-backend
 
 # 프론트엔드만
-docker compose logs -f fromlog-frontend
+docker compose logs -f fromlog-frontend-dev
 ```
 
 ### 코드 수정
@@ -213,7 +213,7 @@ docker compose logs -f fromlog-frontend
 docker compose restart fromlog-backend
 
 # 프론트엔드만 재시작
-docker compose restart fromlog-frontend
+docker compose restart fromlog-frontend-dev
 
 # 전체 재시작
 docker compose restart
@@ -313,7 +313,7 @@ GOOGLE_API_KEY=...   # YouTube Data API v3, 해외 장소 검색(Places API New)
 ```caddyfile
 fromlog.caadiq.co.kr {
     import custom_errors
-    reverse_proxy fromlog-frontend-prod:80
+    reverse_proxy fromlog-frontend:80
 }
 ```
 
@@ -322,7 +322,7 @@ fromlog.caadiq.co.kr {
 
 ### 설정 설명
 - `import custom_errors`: 공통 에러 페이지 (403, 404, 500, 502, 503)
-- `reverse_proxy fromlog-frontend:80`: Docker 네트워크로 프론트엔드 컨테이너에 연결
+- `reverse_proxy fromlog-frontend-dev:80`: Docker 네트워크로 프론트엔드 컨테이너에 연결
 - 업로드 크기 제한 없음 (Caddy 기본값)
 
 ### Caddy 재시작
@@ -332,7 +332,7 @@ docker exec caddy caddy reload --config /etc/caddy/Caddyfile
 
 ### 네트워크 구조
 ```
-인터넷 → Caddy (:443) → fromlog-frontend-prod (:80) → fromlog-backend (:80)
+인터넷 → Caddy (:443) → fromlog-frontend (:80) → fromlog-backend (:80)
                                                ↓
                          MariaDB, Redis, Meilisearch (내부 네트워크)
 ```
@@ -1152,7 +1152,7 @@ invalidateSchedules(queryClient);
 
 ### 모바일 관리자 운영 반영 (2026-09-25)
 
-- 사용자 승인에 따라 검증된 6f7ec834 기준 프런트를 운영에 배포했다. 명령: docker compose up -d --build --no-deps fromlog-frontend-prod.
+- 사용자 승인에 따라 검증된 6f7ec834 기준 프런트를 운영에 배포했다. 명령: docker compose up -d --build --no-deps fromlog-frontend.
 - 운영 컨테이너 실행 및 nginx 설정 검사 정상. 주요 SPA 경로·JS/CSS 자산·인증 설정 API HTTP 200 확인.
 - 운영 모바일 브라우저에서 로그인 화면, 비로그인 봇 관리 접근 시 로그인 이동, 가로 넘침 없음, JS 오류 없음 확인. 인증/등록/삭제 등 쓰기 요청은 실행하지 않았다.
 - 전체 모바일 관리자 작업을 여기서 마무리하고 추가 문제는 실사용 피드백으로 대응한다.
